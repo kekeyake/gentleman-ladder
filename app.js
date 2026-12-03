@@ -29,6 +29,8 @@ const byMeeting = id => data.matches.filter(match => match.meeting_id === id && 
 const isScored = match => match.score_a !== null;
 const sortMatches = (a, b) => a.round - b.round || a.court.localeCompare(b.court, "ko", { numeric: true });
 const matchPositions = [["a1", "A팀 1"], ["a2", "A팀 2"], ["b1", "B팀 1"], ["b2", "B팀 2"]];
+const importColumns = ["순서", "코트", "A팀1", "A팀2", "B팀1", "B팀2", "모드"];
+const importHeader = importColumns.join("\t");
 
 function fixedPairs(ids = []) {
   const pairs = [];
@@ -421,22 +423,31 @@ function automaticSchedulePanel(meeting) {
   if (meeting.closed || meeting.roster.length < 4) return "";
   const draft = scheduleDraft?.meetingId === meeting.id ? scheduleDraft : null;
   const firstRound = nextRound(meeting.id);
-  if (firstRound > 99) return "";
   const maxRounds = 100 - firstRound;
   return `<section id="automatic-schedule" class="panel stack">
     <h2>자동 대진</h2>
-    <form class="stack" data-action="draft-schedule" data-id="${meeting.id}">
+    ${maxRounds > 0 ? `<form class="stack" data-action="draft-schedule" data-id="${meeting.id}">
       <div class="grid">
         <label class="field">추가할 순서 수<input name="rounds" type="number" min="1" max="${maxRounds}" value="${Math.min(draft?.rounds ?? 4, maxRounds)}" required></label>
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
       </div>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
-      <button class="secondary">${draft ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
-    </form>
+      <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
+    </form>` : ""}
+    <details ${draft?.importText ? "open" : ""}>
+      <summary>AI 대진 가져오기</summary>
+      <form class="stack" data-action="import-schedule" data-id="${meeting.id}">
+        <button type="button" class="secondary" data-click="copy-schedule-prompt" data-id="${meeting.id}">AI 요청문 복사</button>
+        <label class="field">AI가 만든 대진
+          <textarea name="schedule" rows="6" spellcheck="false" placeholder="${escapeHtml(importHeader)}" required>${escapeHtml(draft?.importText ?? "")}</textarea>
+        </label>
+        <button class="secondary">검사 및 미리보기</button>
+      </form>
+    </details>
     ${draft ? `<section class="stack">
-      <h3>대진 초안 · ${draft.matches.length}경기</h3>
+      <h3>${draft.importText ? "가져온 대진" : "대진 초안"} · ${draft.matches.length}경기</h3>
       <ul class="list">${draft.matches.map(match => `<li>
-        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong>
+        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
         <div class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span><span class="score">vs</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></div>
       </li>`).join("")}</ul>
       <form data-action="save-schedule" data-id="${meeting.id}">
@@ -537,14 +548,16 @@ async function saveFixedPairs(meeting, action, first, second) {
   await update("meetings", meeting.id, { fixed_pairs: pairs.flat() }, "&fixed_pairs=eq." + previousValue);
 }
 
-function matchPayload(meeting, match, text) {
+function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
   const players = Object.fromEntries(matchPositions.map(([key]) => [key, text(key)]));
   const ids = Object.values(players);
   if (new Set(ids).size < 4 || ids.includes("")) throw new Error("서로 다른 선수 4명을 선택하세요.");
   const court = text("court");
   const round = Number(text("round"));
   if (!Number.isInteger(round) || round < 1 || round > 99) throw new Error("경기 순서를 1부터 99 사이로 입력하세요.");
-  const sameRound = byMeeting(meeting.id).filter(other => other.round === round && other.id !== match?.id);
+  if (!meeting.courts.includes(court)) throw new Error(`모임에 등록되지 않은 코트입니다 (${court}).`);
+  if (!ids.every(player => meeting.roster.includes(player))) throw new Error("모임 참가 명단에 있는 선수만 선택하세요.");
+  const sameRound = scheduled.filter(other => other.round === round && (!match || other.id !== match.id));
   if (sameRound.some(other => other.court === court)) {
     throw new Error(`${court} ${round}순서에 이미 대진이 있습니다. 실제 경기 순서와 코트를 확인하세요.`);
   }
@@ -556,6 +569,63 @@ function matchPayload(meeting, match, text) {
   const pair = pairConflict(ids, fixedPairs(meeting.fixed_pairs));
   if (pair) throw new Error(`고정 페어 ${pair.map(nickname).join(" · ")} 두 선수를 같은 팀에 배정하세요.`);
   return { court, round, mode: text("mode"), ...players };
+}
+
+function importSchedule(meeting, input) {
+  const body = input.trim().replace(/^```(?:tsv|text)?[ \t]*\r?\n/i, "").replace(/\r?\n[ \t]*```$/, "");
+  const playerIds = new Map(meeting.roster.map(id => [nickname(id), id]));
+  const scheduled = [...byMeeting(meeting.id)];
+  const imported = [];
+  for (const [index, line] of body.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const fields = line.split("\t").map(value => value.trim());
+    if (index === 0 && fields.join("\t") === importHeader) continue;
+    try {
+      if (fields.length !== importColumns.length || fields.includes("")) {
+        throw new Error("탭으로 구분한 7개 항목을 모두 입력하세요.");
+      }
+      const [round, court, ...values] = fields;
+      const mode = { 래더: "ladder", 일반: "casual", ladder: "ladder", casual: "casual" };
+      const modeLabel = values[4];
+      if (!Object.hasOwn(mode, modeLabel)) throw new Error("모드는 래더 또는 일반으로 입력하세요.");
+      if (!/^\d+$/.test(round)) throw new Error("순서는 숫자로 입력하세요.");
+      const columns = new Map([["round", round], ["court", court], ["mode", mode[modeLabel]]]);
+      for (const [position, [key]] of matchPositions.entries()) {
+        const name = values[position];
+        if (!playerIds.has(name)) throw new Error(`참가 명단에 없는 선수입니다 (${name}).`);
+        columns.set(key, playerIds.get(name));
+      }
+      const match = { meeting_id: meeting.id, ...matchPayload(meeting, null, key => columns.get(key), scheduled) };
+      imported.push(match);
+      scheduled.push(match);
+    } catch (error) {
+      throw new Error(`대진 ${index + 1}번째 줄 · ${error.message}`);
+    }
+  }
+  if (!imported.length) throw new Error("가져올 경기 대진을 한 줄 이상 붙여넣으세요.");
+  return imported.sort(sortMatches);
+}
+
+function schedulePrompt(meeting, rounds = 4) {
+  const existing = byMeeting(meeting.id).sort(sortMatches).map(match =>
+    [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), match.mode === "ladder" ? "래더" : "일반"].join("\t")
+  );
+  const pairs = fixedPairs(meeting.fixed_pairs).map(pair => pair.map(nickname).join(" + "));
+  const firstRound = nextRound(meeting.id);
+  const request = firstRound <= 99
+    ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, 래더`
+    : "1~99순서 중 아직 비어 있는 코트에 래더 경기 추가";
+  return [
+    "아래 자료로 테니스 복식 대진을 짜줘.",
+    `참가자 닉네임: ${JSON.stringify(meeting.roster.map(nickname))}`,
+    `사용 가능한 코트: ${JSON.stringify(meeting.courts)}`,
+    `고정 페어: ${pairs.join(", ") || "없음"}`,
+    `기본 요청: ${request}. 별도 요청을 추가하면 그 요청을 따라줘.`,
+    "고정 페어는 함께 쉬거나 같은 팀으로 경기하게 해줘. 같은 순서에 선수나 코트를 중복 배정하지 말고, 가능한 한 출전 횟수와 대기 시간을 고르게 해줘.",
+    existing.length ? `기존 대진은 유지하고 번호와 배정이 겹치지 않는 추가 경기만 출력해줘.\n${existing.join("\n")}` : "",
+    "결과는 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로 사용해줘. 모드는 래더 또는 일반으로 써줘.",
+    importHeader
+  ].filter(Boolean).join("\n");
 }
 
 function unchangedMatch(match) {
@@ -583,6 +653,13 @@ root.addEventListener("change", event => {
   render();
 });
 
+root.addEventListener("input", event => {
+  const field = event.target;
+  if (field.name !== "schedule" || !scheduleDraft?.importText || field.form?.dataset.id !== scheduleDraft.meetingId) return;
+  const save = root.querySelector('[data-action="save-schedule"] button');
+  if (save) save.disabled = field.value.trim() !== scheduleDraft.importText;
+});
+
 root.addEventListener("submit", event => {
   event.preventDefault();
   const { action, id } = event.target.dataset;
@@ -594,6 +671,14 @@ root.addEventListener("submit", event => {
   };
   const post = (table, body) => rest(table, "", { method: "POST", body, prefer: "return=representation" });
   run(event.submitter, async () => {
+    if (action === "import-schedule") {
+      const meeting = data.meetings.find(item => item.id === id);
+      const importText = text("schedule");
+      const matches = importSchedule(meeting, importText);
+      scheduleDraft = { meetingId: id, importText, matches, snapshot: scheduleSnapshot(meeting) };
+      render();
+      return;
+    }
     if (action === "draft-schedule") {
       const meeting = data.meetings.find(item => item.id === id);
       const rounds = Number(text("rounds"));
@@ -605,7 +690,7 @@ root.addEventListener("submit", event => {
     }
     if (action === "save-schedule") {
       const draft = scheduleDraft;
-      if (draft?.meetingId !== id) throw new Error("자동 대진 초안을 먼저 만들어 주세요.");
+      if (draft?.meetingId !== id) throw new Error("저장할 대진을 미리 확인해 주세요.");
       await load();
       const meeting = data.meetings.find(item => item.id === id);
       if (!meeting || draft.snapshot !== scheduleSnapshot(meeting)) {
@@ -665,7 +750,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, action === "login" || action === "draft-schedule" ? "" : "저장했습니다.");
+  }, ["login", "draft-schedule", "import-schedule"].includes(action) ? "" : "저장했습니다.");
 });
 
 root.addEventListener("click", event => {
@@ -674,6 +759,18 @@ root.addEventListener("click", event => {
   const { click, id } = button.dataset;
   const meeting = data.meetings.find(item => item.id === id);
 
+  if (click === "copy-schedule-prompt") {
+    run(button, async () => {
+      const rounds = root.querySelector('[data-action="draft-schedule"] [name="rounds"]');
+      const prompt = schedulePrompt(meeting, Number(rounds?.value) || 4);
+      try {
+        await navigator.clipboard.writeText(prompt);
+      } catch {
+        window.prompt("AI 요청문을 복사하세요.", prompt);
+      }
+    }, "AI 요청문을 준비했습니다.");
+    return;
+  }
   if (click === "copy") {
     const url = new URL("./", location.href);
     url.searchParams.set("meeting", id);
