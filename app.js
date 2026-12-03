@@ -163,15 +163,36 @@ function publicView() {
 }
 
 function playerPanel() {
+  const roles = new Set(["경기이사", "회장"]);
+  for (const player of data.players) {
+    if (player.club_role) roles.add(player.club_role);
+  }
   return `<section class="panel"><h2>선수 등록</h2>
+    <datalist id="club-roles">${[...roles].map(role => `<option value="${escapeHtml(role)}"></option>`).join("")}</datalist>
     <form data-action="player" class="stack">
       <div class="grid"><label class="field">닉네임<input name="nickname" required maxlength="30"></label>
       <label class="field">구분<select name="kind"><option value="member">클럽원</option><option value="guest">게스트</option></select></label>
+      <div data-club-role><label class="field">직책<input name="club_role" list="club-roles" maxlength="30" placeholder="비워두면 클럽원"></label></div>
       <label class="field">관리자 메모<input name="note" maxlength="200"></label></div>
       <button>선수 등록</button></form>
-    <details class="stack"><summary>등록 선수 ${data.players.length}명</summary>
-      <ul class="list">${data.players.map(p => `<li><strong>${escapeHtml(p.nickname)}</strong> <span class="badge">${p.kind === "member" ? "클럽원" : "게스트"}</span> <span class="meta">${escapeHtml(p.note)}</span></li>`).join("") || "<li>등록된 선수가 없습니다.</li>"}</ul></details>
+    <details id="registered-players" class="stack"><summary>등록 선수 ${data.players.length}명</summary>
+      <ul class="list">${data.players.map(playerListItem).join("") || "<li>등록된 선수가 없습니다.</li>"}</ul></details>
   </section>`;
+}
+
+function playerListItem(player) {
+  const isMember = player.kind === "member";
+  const badge = isMember ? player.club_role || "클럽원" : "게스트";
+  const badgeClass = isMember ? (player.club_role ? "badge role" : "badge") : "badge guest";
+  const name = escapeHtml(player.nickname);
+  return `<li>
+    <div class="row"><strong>${name}</strong> <span class="${badgeClass}">${escapeHtml(badge)}</span> <span class="meta">${escapeHtml(player.note)}</span></div>
+    ${isMember ? `<details><summary class="meta">${name} 직책 수정</summary>
+      <form class="stack" data-action="club-role" data-id="${escapeHtml(player.id)}">
+        <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
+        <button class="secondary">직책 저장</button>
+      </form></details>` : ""}
+    </li>`;
 }
 
 function meetingPanel() {
@@ -191,7 +212,7 @@ function rosterPanel(meeting) {
     <form data-action="roster" data-id="${meeting.id}">
       <div class="chips">${players.map(p => `<label class="chip">
         <input type="checkbox" name="player" value="${p.id}" ${meeting.roster.includes(p.id) ? "checked" : ""} ${meeting.closed ? "disabled" : ""}>
-        ${escapeHtml(p.nickname)}${p.kind === "guest" ? ' <span class="badge">게스트</span>' : ""}</label>`).join("") || '<span class="muted">선수를 먼저 등록하세요.</span>'}</div>
+        ${escapeHtml(p.nickname)}${p.kind === "guest" ? ' <span class="badge guest">게스트</span>' : ""}</label>`).join("") || '<span class="muted">선수를 먼저 등록하세요.</span>'}</div>
       ${meeting.closed ? "" : "<button>명단 저장</button>"}</form></section>`;
 }
 
@@ -227,8 +248,10 @@ function adminView() {
 }
 
 function render() {
+  const playersOpen = root.querySelector("#registered-players")?.open;
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
+  if (playersOpen && session) root.querySelector("#registered-players").open = true;
 }
 
 async function run(button, action, success) {
@@ -261,6 +284,10 @@ function scorePayload(form) {
 }
 
 root.addEventListener("change", event => {
+  if (event.target.name === "kind" && event.target.form?.dataset.action === "player") {
+    event.target.form.querySelector("[data-club-role]").hidden = event.target.value === "guest";
+    return;
+  }
   if (event.target.id !== "meeting-select") return;
   selected = event.target.value;
   render();
@@ -271,6 +298,10 @@ root.addEventListener("submit", event => {
   const { action, id } = event.target.dataset;
   const form = new FormData(event.target);
   const text = name => String(form.get(name) ?? "").trim();
+  const clubRole = () => {
+    const role = text("club_role");
+    return role && role !== "클럽원" ? role : null;
+  };
   const post = (table, body) => rest(table, "", { method: "POST", body, prefer: "return=representation" });
   run(event.submitter, async () => {
     if (action === "login") {
@@ -279,7 +310,14 @@ root.addEventListener("submit", event => {
       }));
     }
     if (action === "player") {
-      await post("players", { nickname: text("nickname"), kind: text("kind"), note: text("note") });
+      const kind = text("kind");
+      const player = { nickname: text("nickname"), kind, note: text("note") };
+      const role = kind === "member" ? clubRole() : null;
+      if (role) player.club_role = role;
+      await post("players", player);
+    }
+    if (action === "club-role") {
+      await update("players", id, { club_role: clubRole() });
     }
     if (action === "meeting") {
       const courts = [...new Set(text("courts").split(",").map(item => item.trim()).filter(Boolean))];
