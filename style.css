@@ -166,8 +166,6 @@ main { max-width: 1040px; margin: auto; padding: 24px 24px 48px; }
 .panel h2, .panel h3 { margin: 0 0 13px; letter-spacing: -.04em; }
 .panel p { margin: 6px 0 12px; }
 .muted, .meta { color: var(--muted); font-size: .88rem; }
-.notice { color: #453711; background: var(--gold-wash); border-radius: 8px; padding: 12px 14px; }
-.notice.error { background: #f9e5df; color: #752e21; }
 .toast {
   position: fixed;
   z-index: 10;
