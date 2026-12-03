@@ -2,6 +2,8 @@ const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
 const root = document.querySelector("#app");
 const notice = document.querySelector("#notice");
+const toast = document.querySelector("#notice-toast");
+const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
@@ -14,15 +16,35 @@ try {
 let selected = params.get("meeting");
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
+let noticeTimeout;
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[char]);
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format();
-const playerName = id => escapeHtml(data.players.find(player => player.id === id)?.nickname ?? "선수");
+const nickname = id => data.players.find(player => player.id === id)?.nickname ?? "선수";
+const playerName = id => escapeHtml(nickname(id));
 const byMeeting = id => data.matches.filter(match => match.meeting_id === id && !match.canceled);
 const isScored = match => match.score_a !== null;
 const sortMatches = (a, b) => a.round - b.round || a.court.localeCompare(b.court, "ko", { numeric: true });
+const matchPositions = [["a1", "A팀 1"], ["a2", "A팀 2"], ["b1", "B팀 1"], ["b2", "B팀 2"]];
+const inlineError = '<p class="notice error" data-inline-error hidden></p>';
+
+function fixedPairs(ids = []) {
+  const pairs = [];
+  for (let index = 0; index < ids.length; index += 2) {
+    pairs.push(ids.slice(index, index + 2));
+  }
+  return pairs;
+}
+
+function pairConflict(ids, pairs) {
+  const teamA = ids.slice(0, 2);
+  const teamB = ids.slice(2);
+  return pairs.find(([first, second]) =>
+    teamA.includes(first) !== teamA.includes(second) || teamB.includes(first) !== teamB.includes(second)
+  );
+}
 
 if (admin) {
   document.querySelector("#title").textContent = "모임 운영";
@@ -32,10 +54,15 @@ if (admin) {
 }
 
 function message(text, error = false) {
+  clearTimeout(noticeTimeout);
+  toast.classList.toggle("visible", Boolean(text));
+  toast.classList.toggle("error", error);
+  noticeClose.hidden = !text;
   notice.textContent = text;
-  notice.hidden = !text;
-  notice.classList.toggle("error", error);
+  if (text && !error) noticeTimeout = setTimeout(() => message(""), 4500);
 }
+
+noticeClose.addEventListener("click", () => message(""));
 
 function storeSession(next) {
   session = next;
@@ -74,11 +101,13 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
 
 const rest = (table, query = "", options = {}) => api("/rest/v1/ladder_" + table + query, options);
 
-async function update(table, id, body) {
-  const result = await rest(table, "?id=eq." + encodeURIComponent(id), {
+async function update(table, id, body, condition = "") {
+  const result = await rest(table, "?id=eq." + encodeURIComponent(id) + condition, {
     method: "PATCH", body, prefer: "return=representation"
   });
-  if (!result?.length) throw new Error("변경 권한이나 해당 기록을 확인하세요.");
+  if (!result?.length) {
+    throw new Error(condition ? "기록이 변경되었습니다. 새로고침하고 다시 시도하세요." : "변경 권한이나 해당 기록을 확인하세요.");
+  }
   return result[0];
 }
 
@@ -122,34 +151,35 @@ function meetingSelector() {
   return `<label class="field">모임 선택<select id="meeting-select">${options}</select></label>`;
 }
 
-function matchCard(match, editable, courts) {
+function matchCard(match, meeting, editable) {
   const score = isScored(match) ? `${match.score_a} : ${match.score_b}` : "vs";
   const status = isScored(match) ? (match.timed ? "시간 종료" : "결과 입력") : "경기 예정";
   return `<article class="match">
     <div class="row"><strong>${match.round}순서 · ${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
     <span class="meta">${status}</span></div>
-    <div class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span>
-    <span class="score">${score}</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></div>
-    ${editable ? scoreForm(match) : ""}
-    ${courts.length ? `<details class="court-move"><summary>코트 변경</summary>
-      <form class="score-inputs" data-action="move-court" data-id="${match.id}">
-        <label class="field">이동할 코트<select name="court" required>
-          ${courtOptions(courts)}
-        </select></label>
-        <button class="secondary">코트 저장</button>
-      </form>
+    ${editable ? scoreForm(match) : `<div class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span>
+      <span class="score">${score}</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></div>`}
+    ${editable && !meeting.closed && !isScored(match) ? `<details class="court-move">
+      <summary>대진 수정</summary>
+      ${matchForm(meeting, match)}
     </details>` : ""}
   </article>`;
 }
 
 function scoreForm(match) {
-  return `<form class="score-form" data-action="score" data-id="${match.id}">
-    <div class="score-inputs">
-      <label class="field">A팀<input name="a" type="number" inputmode="numeric" min="0" max="7" required value="${match.score_a ?? ""}"></label>
-      <label class="field">B팀<input name="b" type="number" inputmode="numeric" min="0" max="7" required value="${match.score_b ?? ""}"></label>
+  const team = (key, label, first, second, score) => `<label class="field score-team">
+    <span class="score-team-name"><span class="meta">${label}</span> ${playerName(first)} · ${playerName(second)}</span>
+    <input name="${key}" type="number" inputmode="numeric" min="0" max="7" required value="${score ?? ""}">
+  </label>`;
+  return `<form class="score-form" data-action="score" data-id="${match.id}" novalidate>
+    <div class="score-entry">
+      ${team("a", "A팀", match.a1, match.a2, match.score_a)}
+      ${team("b", "B팀", match.b1, match.b2, match.score_b)}
+      <button class="score-save" type="submit">스코어 저장</button>
+    </div>
+    <div class="score-options">
       <label class="chip"><input name="timed" type="checkbox" ${match.timed ? "checked" : ""}>시간 종료</label>
-      <button type="submit">스코어 저장</button>
       ${isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>` : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`}
     </div>
   </form>`;
@@ -158,12 +188,7 @@ function scoreForm(match) {
 function matchList(meeting, editable) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
   return `<section class="panel"><div class="toolbar"><h2>코트별 대진</h2><span class="meta">${matches.length}경기</span></div>
-    ${matches.map(match => {
-      const courts = editable && !meeting.closed && !isScored(match)
-        ? meeting.courts.filter(court => !matches.some(other => other.round === match.round && other.court === court))
-        : [];
-      return matchCard(match, editable, courts);
-    }).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
+    ${matches.map(match => matchCard(match, meeting, editable)).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
 }
 
 function meetingSchedule(meeting) {
@@ -237,8 +262,15 @@ function meetingEditForm(meeting) {
   </details>`;
 }
 
-function courtOptions(courts) {
-  return courts.map(court => `<option value="${escapeHtml(court)}">${escapeHtml(court)}</option>`).join("");
+function courtOptions(courts, selectedCourt) {
+  return courts.map(court => `<option value="${escapeHtml(court)}"${court === selectedCourt ? " selected" : ""}>${escapeHtml(court)}</option>`).join("");
+}
+
+function playerField(label, key, roster, selectedPlayer) {
+  const options = roster.map(id =>
+    `<option value="${escapeHtml(id)}"${id === selectedPlayer ? " selected" : ""}>${playerName(id)}</option>`
+  ).join("");
+  return `<label class="field">${label}<select name="${key}" required><option value="">선수 선택</option>${options}</select></label>`;
 }
 
 function rosterPanel(meeting) {
@@ -251,19 +283,50 @@ function rosterPanel(meeting) {
       ${meeting.closed ? "" : "<button>명단 저장</button>"}</form></section>`;
 }
 
+function fixedPairPanel(meeting) {
+  if (meeting.closed || meeting.roster.length < 2) return "";
+  const paired = meeting.fixed_pairs ?? [];
+  const available = meeting.roster.filter(id => !paired.includes(id));
+  return `<section class="panel stack"><h2>고정 페어</h2>
+    <p class="muted">이 모임에서 두 선수는 함께 출전해 같은 팀으로 경기합니다.</p>
+    ${paired.length ? `<ul class="list">${fixedPairs(paired).map(([first, second]) => `<li>
+      <form class="row" data-action="remove-pair" data-id="${meeting.id}">
+        <span>${playerName(first)} · ${playerName(second)}</span>
+        <input type="hidden" name="first" value="${escapeHtml(first)}">
+        <button class="secondary" aria-label="${playerName(first)} · ${playerName(second)} 고정 해제">해제</button>
+        ${inlineError}
+      </form></li>`).join("")}</ul>` : ""}
+    ${available.length >= 2 ? `<form class="stack" data-action="add-pair" data-id="${meeting.id}">
+      <div class="grid">${playerField("페어 선수 1", "first", available)}${playerField("페어 선수 2", "second", available)}</div>
+      <button class="secondary">고정 페어 추가</button>
+      ${inlineError}
+    </form>` : ""}
+  </section>`;
+}
+
+function matchForm(meeting, match) {
+  const round = match?.round ?? (byMeeting(meeting.id).length ? "" : 1);
+  const pairOptions = fixedPairs(meeting.fixed_pairs).map(([first, second]) =>
+    `<option value="${escapeHtml(first)}" data-partner="${escapeHtml(second)}">${playerName(first)} · ${playerName(second)}</option>`
+  ).join("");
+  return `<form data-action="${match ? "edit-match" : "match"}" class="stack" data-id="${match?.id ?? meeting.id}">
+    <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts, match?.court)}</select></label>
+    <label class="field">순서<input name="round" type="number" min="1" max="99" value="${round}" required></label>
+    <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${match?.mode === "casual" ? " selected" : ""}>일반</option></select></label></div>
+    ${pairOptions ? `<div class="grid">
+      <label class="field">A팀 고정 페어<select data-pair-team="a"><option value="">페어 선택</option>${pairOptions}</select></label>
+      <label class="field">B팀 고정 페어<select data-pair-team="b"><option value="">페어 선택</option>${pairOptions}</select></label>
+    </div>` : ""}
+    <div class="grid">${matchPositions.map(([key, label]) => playerField(label, key, meeting.roster, match?.[key])).join("")}</div>
+    <button>${match ? "대진 저장" : "대진 추가"}</button>
+    ${inlineError}
+  </form>`;
+}
+
 function addMatchPanel(meeting) {
   if (meeting.closed) return "";
   if (meeting.roster.length < 4) return '<p class="panel muted">대진을 추가하려면 참가 명단에 4명 이상을 저장하세요.</p>';
-  const players = meeting.roster.map(id => `<option value="${id}">${playerName(id)}</option>`).join("");
-  const positions = [["a1", "A팀 1"], ["a2", "A팀 2"], ["b1", "B팀 1"], ["b2", "B팀 2"]];
-  return `<section class="panel"><h2>대진 추가</h2>
-    <form data-action="match" class="stack" data-id="${meeting.id}">
-      <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts)}</select></label>
-      <label class="field">순서<input name="round" type="number" min="1" max="99" value="1" required></label>
-      <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual">일반</option></select></label></div>
-      <div class="grid">${positions.map(([key, title]) => `<label class="field">${title}<select name="${key}" required><option value="">선수 선택</option>${players}</select></label>`).join("")}</div>
-      <button>대진 추가</button>
-    </form></section>`;
+  return `<section class="panel"><h2>대진 추가</h2>${matchForm(meeting)}</section>`;
 }
 
 function adminView() {
@@ -280,7 +343,7 @@ function adminView() {
       <button class="secondary" data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
       ${meeting.shared ? `<button class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
       ${meeting.closed ? '<span class="badge">마감됨</span>' : `<button class="secondary" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
-      </div>${meeting.closed ? "" : meetingEditForm(meeting)}</section>${rosterPanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
+      </div>${meeting.closed ? "" : meetingEditForm(meeting)}</section>${rosterPanel(meeting)}${fixedPairPanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
 }
 
 function render() {
@@ -290,16 +353,21 @@ function render() {
   if (playersOpen && session) root.querySelector("#registered-players").open = true;
 }
 
-async function run(button, action, success) {
+async function run(button, action, success, inlineError) {
   if (busy) return;
   busy = true;
   if (button) button.disabled = true;
   message("");
+  if (inlineError) inlineError.hidden = true;
   try {
     await action();
     if (success) message(success);
   } catch (error) {
     message(error.message, true);
+    if (inlineError?.isConnected) {
+      inlineError.textContent = error.message;
+      inlineError.hidden = false;
+    }
   } finally {
     if (button) button.disabled = false;
     busy = false;
@@ -307,8 +375,11 @@ async function run(button, action, success) {
 }
 
 function scorePayload(form) {
-  const a = Number(form.get("a"));
-  const b = Number(form.get("b"));
+  const scoreA = form.get("a");
+  const scoreB = form.get("b");
+  if (!scoreA || !scoreB) throw new Error("A팀과 B팀 스코어를 모두 입력하세요.");
+  const a = Number(scoreA);
+  const b = Number(scoreB);
   const high = Math.max(a, b);
   const low = Math.min(a, b);
   const isSet = (high === 6 && low <= 4) || (high === 7 && [5, 6].includes(low)) || (a === 5 && b === 5);
@@ -328,7 +399,63 @@ function schedulePayload(form) {
   return { starts_at, ends_at, courts };
 }
 
+async function saveFixedPairs(meeting, action, first, second) {
+  const previous = meeting.fixed_pairs ?? [];
+  let pairs = fixedPairs(previous);
+  if (action === "add-pair") {
+    if (first === second) throw new Error("서로 다른 선수 두 명을 선택하세요.");
+    if (previous.includes(first) || previous.includes(second)) throw new Error("이미 고정 페어에 포함된 선수가 있습니다.");
+    const conflicting = byMeeting(meeting.id).find(match =>
+      !isScored(match) && pairConflict(matchPositions.map(([key]) => match[key]), [[first, second]])
+    );
+    if (conflicting) {
+      throw new Error(`${conflicting.round}순서 · ${conflicting.court} 대진을 먼저 수정하세요. 두 선수가 함께 같은 팀에 있어야 합니다.`);
+    }
+    pairs.push([first, second]);
+  } else {
+    pairs = pairs.filter(pair => !pair.includes(first));
+  }
+  const previousValue = encodeURIComponent(`{${previous.join(",")}}`);
+  await update("meetings", meeting.id, { fixed_pairs: pairs.flat() }, "&fixed_pairs=eq." + previousValue);
+}
+
+function matchPayload(meeting, match, text) {
+  const players = Object.fromEntries(matchPositions.map(([key]) => [key, text(key)]));
+  const ids = Object.values(players);
+  if (new Set(ids).size < 4 || ids.includes("")) throw new Error("서로 다른 선수 4명을 선택하세요.");
+  const court = text("court");
+  const round = Number(text("round"));
+  if (!Number.isInteger(round) || round < 1 || round > 99) throw new Error("경기 순서를 1부터 99 사이로 입력하세요.");
+  const sameRound = byMeeting(meeting.id).filter(other => other.round === round && other.id !== match?.id);
+  if (sameRound.some(other => other.court === court)) {
+    throw new Error(`${court} ${round}순서에 이미 대진이 있습니다. 실제 경기 순서와 코트를 확인하세요.`);
+  }
+  const assigned = new Set(sameRound.flatMap(other => matchPositions.map(([key]) => other[key])));
+  const overlapping = ids.filter(player => assigned.has(player));
+  if (overlapping.length) {
+    throw new Error(`${round}순서의 다른 대진에 이미 배정된 선수가 있습니다 (${overlapping.map(nickname).join(", ")}).`);
+  }
+  const pair = pairConflict(ids, fixedPairs(meeting.fixed_pairs));
+  if (pair) throw new Error(`고정 페어 ${pair.map(nickname).join(" · ")} 두 선수를 같은 팀에 배정하세요.`);
+  return { court, round, mode: text("mode"), ...players };
+}
+
+function unchangedMatch(match) {
+  const fields = ["court", "round", "mode", ...matchPositions.map(([key]) => key)];
+  const filter = new URLSearchParams(fields.map(key => [key, "eq." + match[key]]));
+  filter.set("canceled", "eq.false");
+  return "&" + filter.toString();
+}
+
 root.addEventListener("change", event => {
+  const team = event.target.dataset.pairTeam;
+  if (team && event.target.value) {
+    const { form, value, selectedOptions } = event.target;
+    form.elements.namedItem(team + "1").value = value;
+    form.elements.namedItem(team + "2").value = selectedOptions[0].dataset.partner;
+    event.target.value = "";
+    return;
+  }
   if (event.target.name === "kind" && event.target.form?.dataset.action === "player") {
     event.target.form.querySelector("[data-club-role]").hidden = event.target.value === "guest";
     return;
@@ -371,25 +498,34 @@ root.addEventListener("submit", event => {
       selected = meeting.id;
     }
     if (action === "edit-meeting") await update("meetings", id, schedulePayload(form));
-    if (action === "move-court") await update("matches", id, { court: form.get("court") });
     if (action === "roster") {
       const roster = form.getAll("player");
+      const meeting = data.meetings.find(item => item.id === id);
+      if (meeting.fixed_pairs?.some(player => !roster.includes(player))) {
+        throw new Error("고정 페어를 해제한 뒤 해당 선수를 참가 명단에서 빼세요.");
+      }
       if (byMeeting(id).some(g => [g.a1, g.a2, g.b1, g.b2].some(player => !roster.includes(player)))) {
         throw new Error("이미 대진에 들어간 선수는 해당 대진을 먼저 취소해야 명단에서 뺄 수 있습니다.");
       }
       await update("meetings", id, { roster });
     }
-    if (action === "match") {
-      const ids = ["a1", "a2", "b1", "b2"].map(text);
-      if (new Set(ids).size < 4) throw new Error("서로 다른 선수 4명을 선택하세요.");
-      await post("matches", {
-        meeting_id: id, court: text("court"), round: Number(text("round")), mode: text("mode"),
-        a1: ids[0], a2: ids[1], b1: ids[2], b2: ids[3]
-      });
+    if (action === "add-pair" || action === "remove-pair") {
+      const meeting = data.meetings.find(item => item.id === id);
+      await saveFixedPairs(meeting, action, text("first"), text("second"));
     }
-    if (action === "score") await update("matches", id, scorePayload(form));
+    if (action === "match" || action === "edit-match") {
+      const match = action === "edit-match" ? data.matches.find(item => item.id === id) : null;
+      const meeting = data.meetings.find(item => item.id === (match?.meeting_id ?? id));
+      const payload = matchPayload(meeting, match, text);
+      if (match) await update("matches", id, payload, unchangedMatch(match));
+      else await post("matches", { meeting_id: id, ...payload });
+    }
+    if (action === "score") {
+      const match = data.matches.find(item => item.id === id);
+      await update("matches", id, scorePayload(form), unchangedMatch(match));
+    }
     await load();
-  }, action === "login" ? "" : "저장했습니다.");
+  }, action === "login" ? "" : "저장했습니다.", event.target.querySelector("[data-inline-error]"));
 });
 
 root.addEventListener("click", event => {

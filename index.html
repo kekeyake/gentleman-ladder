@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#161610">
   <meta name="robots" content="noindex,nofollow">
   <title>젠틀맨 테니스 | 모임 대진</title>
-  <link rel="stylesheet" href="./style.css?v=meeting-edit">
-  <script type="module" src="./app.js?v=meeting-edit"></script>
+  <link rel="stylesheet" href="./style.css?v=score-toast">
+  <script type="module" src="./app.js?v=score-toast"></script>
 </head>
 <body>
   <header class="mast">
@@ -29,8 +29,11 @@
         </div>
       </div>
     </section>
-    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
     <div id="app" aria-busy="true"><p class="panel">기록을 불러오는 중입니다.</p></div>
   </main>
+  <div id="notice-toast" class="toast">
+    <p id="notice" role="status" aria-atomic="true"></p>
+    <button id="notice-close" type="button" aria-label="알림 닫기" hidden>×</button>
+  </div>
 </body>
 </html>
