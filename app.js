@@ -122,7 +122,7 @@ function meetingSelector() {
   return `<label class="field">모임 선택<select id="meeting-select">${options}</select></label>`;
 }
 
-function matchCard(match, editable) {
+function matchCard(match, editable, courts) {
   const score = isScored(match) ? `${match.score_a} : ${match.score_b}` : "vs";
   const status = isScored(match) ? (match.timed ? "시간 종료" : "결과 입력") : "경기 예정";
   return `<article class="match">
@@ -132,6 +132,14 @@ function matchCard(match, editable) {
     <div class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span>
     <span class="score">${score}</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></div>
     ${editable ? scoreForm(match) : ""}
+    ${courts.length ? `<details class="court-move"><summary>코트 변경</summary>
+      <form class="score-inputs" data-action="move-court" data-id="${match.id}">
+        <label class="field">이동할 코트<select name="court" required>
+          ${courtOptions(courts)}
+        </select></label>
+        <button class="secondary">코트 저장</button>
+      </form>
+    </details>` : ""}
   </article>`;
 }
 
@@ -150,7 +158,17 @@ function scoreForm(match) {
 function matchList(meeting, editable) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
   return `<section class="panel"><div class="toolbar"><h2>코트별 대진</h2><span class="meta">${matches.length}경기</span></div>
-    ${matches.map(match => matchCard(match, editable)).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
+    ${matches.map(match => {
+      const courts = editable && !meeting.closed && !isScored(match)
+        ? meeting.courts.filter(court => !matches.some(other => other.round === match.round && other.court === court))
+        : [];
+      return matchCard(match, editable, courts);
+    }).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
+}
+
+function meetingSchedule(meeting) {
+  return `<strong>${escapeHtml(meeting.starts_at.slice(0, 5))}–${escapeHtml(meeting.ends_at.slice(0, 5))}</strong>
+    <span class="meta">${escapeHtml(meeting.courts.join(" · "))}</span>`;
 }
 
 function publicView() {
@@ -158,8 +176,7 @@ function publicView() {
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
   return `<section class="panel stack">${meetingSelector()}
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
-      <strong>${escapeHtml(meeting.starts_at.slice(0, 5))}–${escapeHtml(meeting.ends_at.slice(0, 5))}</strong>
-      <span class="meta">${escapeHtml(meeting.courts.join(" · "))}</span></div></section>${matchList(meeting, false)}`;
+      ${meetingSchedule(meeting)}</div></section>${matchList(meeting, false)}`;
 }
 
 function playerPanel() {
@@ -200,10 +217,28 @@ function meetingPanel() {
     <div class="grid">
       <label class="field">날짜<input type="date" name="date" value="${today()}" required></label>
       <label class="field">장소<input name="venue" value="학익배수지" maxlength="100" required></label>
-      <label class="field">시작<input type="time" name="start" value="20:00" required></label>
-      <label class="field">종료<input type="time" name="end" value="22:00" required></label>
-      <label class="field">코트 이름 또는 번호<input name="courts" value="1코트, 2코트" required></label>
+      ${meetingScheduleFields({ starts_at: "20:00", ends_at: "22:00", courts: ["1코트", "2코트"] })}
     </div><button>모임 만들기</button></form></section>`;
+}
+
+function meetingScheduleFields(meeting) {
+  return `<label class="field">시작<input type="time" name="start" value="${escapeHtml(meeting.starts_at.slice(0, 5))}" required></label>
+    <label class="field">종료<input type="time" name="end" value="${escapeHtml(meeting.ends_at.slice(0, 5))}" required></label>
+    <label class="field">코트 이름 또는 번호<input name="courts" value="${escapeHtml(meeting.courts.join(", "))}" required></label>`;
+}
+
+function meetingEditForm(meeting) {
+  return `<details><summary>모임 정보 수정</summary>
+    <form class="stack" data-action="edit-meeting" data-id="${meeting.id}">
+      <div class="grid">${meetingScheduleFields(meeting)}</div>
+      <p class="meta">코트는 쉼표로 구분하세요. 대진이 있는 코트는 미기록 대진을 먼저 옮긴 뒤 제외할 수 있습니다.</p>
+      <button>모임 정보 저장</button>
+    </form>
+  </details>`;
+}
+
+function courtOptions(courts) {
+  return courts.map(court => `<option value="${escapeHtml(court)}">${escapeHtml(court)}</option>`).join("");
 }
 
 function rosterPanel(meeting) {
@@ -223,7 +258,7 @@ function addMatchPanel(meeting) {
   const positions = [["a1", "A팀 1"], ["a2", "A팀 2"], ["b1", "B팀 1"], ["b2", "B팀 2"]];
   return `<section class="panel"><h2>대진 추가</h2>
     <form data-action="match" class="stack" data-id="${meeting.id}">
-      <div class="grid"><label class="field">코트<select name="court">${meeting.courts.map(court => `<option>${escapeHtml(court)}</option>`).join("")}</select></label>
+      <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts)}</select></label>
       <label class="field">순서<input name="round" type="number" min="1" max="99" value="1" required></label>
       <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual">일반</option></select></label></div>
       <div class="grid">${positions.map(([key, title]) => `<label class="field">${title}<select name="${key}" required><option value="">선수 선택</option>${players}</select></label>`).join("")}</div>
@@ -240,11 +275,12 @@ function adminView() {
   return `<div class="toolbar"><strong>관리자</strong><button class="secondary" data-click="logout">로그아웃</button></div>
     <div class="split">${playerPanel()}${meetingPanel()}</div>
     ${meeting ? `<section class="panel stack">${meetingSelector()}
+      <div class="row">${meetingSchedule(meeting)}</div>
       <div class="row"><span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
       <button class="secondary" data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
       ${meeting.shared ? `<button class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
       ${meeting.closed ? '<span class="badge">마감됨</span>' : `<button class="secondary" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
-      </div></section>${rosterPanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
+      </div>${meeting.closed ? "" : meetingEditForm(meeting)}</section>${rosterPanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
 }
 
 function render() {
@@ -281,6 +317,15 @@ function scorePayload(form) {
     throw new Error("6:0~6:4, 7:5, 7:6, 5:5 또는 양 팀이 5게임 이하인 시간 종료 스코어를 입력하세요.");
   }
   return { score_a: a, score_b: b, timed };
+}
+
+function schedulePayload(form) {
+  const courts = [...new Set(form.get("courts").split(",").map(court => court.trim()).filter(Boolean))];
+  const starts_at = form.get("start");
+  const ends_at = form.get("end");
+  if (!courts.length || courts.length > 8) throw new Error("코트 이름이나 번호를 쉼표로 구분해 1~8개 입력하세요.");
+  if (!starts_at || !ends_at || ends_at <= starts_at) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
+  return { starts_at, ends_at, courts };
 }
 
 root.addEventListener("change", event => {
@@ -320,14 +365,13 @@ root.addEventListener("submit", event => {
       await update("players", id, { club_role: clubRole() });
     }
     if (action === "meeting") {
-      const courts = [...new Set(text("courts").split(",").map(item => item.trim()).filter(Boolean))];
-      if (!courts.length || courts.length > 8) throw new Error("코트 이름이나 번호를 쉼표로 구분해 1~8개 입력하세요.");
-      if (text("end") <= text("start")) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
       const [meeting] = await post("meetings", {
-        meeting_date: text("date"), venue: text("venue"), starts_at: text("start"), ends_at: text("end"), courts
+        meeting_date: text("date"), venue: text("venue"), ...schedulePayload(form)
       });
       selected = meeting.id;
     }
+    if (action === "edit-meeting") await update("meetings", id, schedulePayload(form));
+    if (action === "move-court") await update("matches", id, { court: form.get("court") });
     if (action === "roster") {
       const roster = form.getAll("player");
       if (byMeeting(id).some(g => [g.a1, g.a2, g.b1, g.b2].some(player => !roster.includes(player)))) {
