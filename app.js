@@ -6,6 +6,8 @@ const toast = document.querySelector("#notice-toast");
 const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
 const admin = params.has("admin");
+const scoreToken = new URLSearchParams((location.hash ?? "").slice(1)).get("score");
+const scoreMeetingId = params.get("meeting");
 const storageKey = "gentleman-ladder-admin";
 let session;
 try {
@@ -18,6 +20,7 @@ let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 let noticeTimeout;
 let scheduleDraft;
+let scoringPlayer;
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -230,6 +233,17 @@ async function load() {
     data = { players, meetings, matches };
   } else {
     data = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false });
+    const meeting = data.meetings.find(item => item.id === scoreMeetingId && !item.closed);
+    scoringPlayer = null;
+    if (meeting && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(scoreToken ?? "")) {
+      try {
+        scoringPlayer = await api("/rest/v1/rpc/ladder_score_link_player", {
+          method: "POST", auth: false, body: { p_meeting: meeting.id, p_token: scoreToken }
+        });
+      } catch (error) {
+        message(error.message, true);
+      }
+    }
   }
   if (!data.meetings.some(meeting => meeting.id === selected)) {
     selected = data.meetings[0]?.id ?? null;
@@ -251,27 +265,45 @@ function meetingSelector() {
 }
 
 function matchCard(match, meeting, editable) {
-  const score = isScored(match) ? `${match.score_a} : ${match.score_b}` : "vs";
-  const status = isScored(match) ? (match.timed ? "시간 종료" : "결과 입력") : "경기 예정";
-  return `<article class="match">
-    <div class="row"><strong>${match.round}순서 · ${escapeHtml(match.court)}</strong>
+  const scored = isScored(match);
+  const score = scored ? `${match.score_a} : ${match.score_b}` : "vs";
+  const status = scored ? (match.timed ? "시간 종료" : "기록 완료") : "경기 예정";
+  const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
+  const card = `<article class="match court-tone-${courtIndex + 1}">`;
+  const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
-    <span class="meta">${status}</span></div>
-    ${editable ? scoreForm(match) : `<div class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span>
-      <span class="score">${score}</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></div>`}
-    ${editable && !meeting.closed && !isScored(match) ? `<details class="court-move">
+    <span class="meta">${status}</span>
+    ${editable && scored ? `<strong class="score match-result">${score}</strong>` : ""}</span>`;
+  const teams = `<span class="match-line"><span>${playerName(match.a1)} · ${playerName(match.a2)}</span>
+    <span class="score">${score}</span><span>${playerName(match.b1)} · ${playerName(match.b2)}</span></span>`;
+  if (!editable && canEnterScore(match, meeting)) {
+    return `${card}<details class="participant-score">
+      <summary>${heading}<span class="participant-teams">${teams}</span><span class="score-link-label">점수 입력</span></summary>
+      ${scoreForm(match, true)}
+    </details></article>`;
+  }
+  return `${card}
+    ${heading}
+    ${editable ? scoreForm(match) : teams}
+    ${editable && !meeting.closed && !scored ? `<details class="court-move">
       <summary>대진 수정</summary>
       ${matchForm(meeting, match)}
     </details>` : ""}
   </article>`;
 }
 
-function scoreForm(match) {
+function canEnterScore(match, meeting) {
+  return meeting.id === scoreMeetingId && Boolean(scoringPlayer) && !meeting.closed &&
+    !match.canceled && !isScored(match) &&
+    matchPositions.some(([key]) => match[key] === scoringPlayer);
+}
+
+function scoreForm(match, participant = false) {
   const team = (key, label, first, second, score) => `<label class="field score-team">
     <span class="score-team-name"><span class="meta">${label}</span> ${playerName(first)} · ${playerName(second)}</span>
     <input name="${key}" type="number" inputmode="numeric" min="0" max="7" required value="${score ?? ""}">
   </label>`;
-  return `<form class="score-form" data-action="score" data-id="${match.id}" novalidate>
+  return `<form class="score-form" data-action="${participant ? "participant-score" : "score"}" data-id="${match.id}" novalidate>
     <div class="score-entry">
       ${team("a", "A팀", match.a1, match.a2, match.score_a)}
       ${team("b", "B팀", match.b1, match.b2, match.score_b)}
@@ -279,15 +311,23 @@ function scoreForm(match) {
     </div>
     <div class="score-options">
       <label class="chip"><input name="timed" type="checkbox" ${match.timed ? "checked" : ""}>시간 종료</label>
-      ${isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>` : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`}
+      ${participant ? "" : isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>` : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`}
     </div>
   </form>`;
 }
 
 function matchList(meeting, editable) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
+  const rounds = new Map();
+  for (const match of matches) {
+    if (!rounds.has(match.round)) rounds.set(match.round, []);
+    rounds.get(match.round).push(match);
+  }
   return `<section class="panel"><div class="toolbar"><h2>코트별 대진</h2><span class="meta">${matches.length}경기</span></div>
-    ${matches.map(match => matchCard(match, meeting, editable)).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
+    ${[...rounds].map(([round, group]) => `<section class="round-group">
+      <h3>${round}순서</h3>
+      ${group.map(match => matchCard(match, meeting, editable)).join("")}
+    </section>`).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</section>`;
 }
 
 function meetingSchedule(meeting) {
@@ -300,7 +340,9 @@ function publicView() {
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
   return `<section class="panel stack">${meetingSelector()}
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
-      ${meetingSchedule(meeting)}</div></section>${matchList(meeting, false)}`;
+      ${meetingSchedule(meeting)}</div>
+    ${scoreToken && meeting.id === scoreMeetingId && !meeting.closed && !scoringPlayer ? '<p class="meta">점수 입력 링크를 사용할 수 없습니다. 운영진에게 개인 링크를 확인해 주세요.</p>' : ""}
+    </section>${matchList(meeting, false)}`;
 }
 
 function playerPanel() {
@@ -477,7 +519,15 @@ function adminView() {
       <button class="secondary" data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
       ${meeting.shared ? `<button class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
       ${meeting.closed ? '<span class="badge">마감됨</span>' : `<button class="secondary" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
-      </div>${meeting.closed ? "" : meetingEditForm(meeting)}</section>${rosterPanel(meeting)}${fixedPairPanel(meeting)}${automaticSchedulePanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
+      </div>${meeting.closed ? "" : meetingEditForm(meeting)}
+      ${meeting.shared && !meeting.closed && meeting.roster.length ? `<details>
+        <summary>참가자 점수 입력 링크</summary>
+        <form class="stack" data-action="copy-score-link" data-id="${meeting.id}">
+          ${playerField("참가자", "player", meeting.roster)}
+          <button class="secondary">개인 입력 링크 복사</button>
+        </form>
+      </details>` : ""}
+    </section>${rosterPanel(meeting)}${fixedPairPanel(meeting)}${automaticSchedulePanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}`;
 }
 
 function render() {
@@ -503,7 +553,7 @@ async function run(button, action, success) {
   }
 }
 
-function scorePayload(form) {
+function scorePayload(form, participant = false) {
   const scoreA = form.get("a");
   const scoreB = form.get("b");
   if (!scoreA || !scoreB) throw new Error("A팀과 B팀 스코어를 모두 입력하세요.");
@@ -512,7 +562,9 @@ function scorePayload(form) {
   const high = Math.max(a, b);
   const low = Math.min(a, b);
   const isSet = (high === 6 && low <= 4) || (high === 7 && [5, 6].includes(low)) || (a === 5 && b === 5);
-  const timed = high <= 5 && (form.has("timed") || !isSet);
+  const checked = form.has("timed");
+  if (participant && checked && high > 5) throw new Error("시간 종료는 양 팀이 5게임 이하일 때 선택하세요.");
+  const timed = high <= 5 && (checked || (!participant && !isSet));
   if (!Number.isInteger(a) || !Number.isInteger(b) || low < 0 || (!isSet && !timed)) {
     throw new Error("6:0~6:4, 7:5, 7:6, 5:5 또는 양 팀이 5게임 이하인 시간 종료 스코어를 입력하세요.");
   }
@@ -671,6 +723,37 @@ root.addEventListener("submit", event => {
   };
   const post = (table, body) => rest(table, "", { method: "POST", body, prefer: "return=representation" });
   run(event.submitter, async () => {
+    if (action === "copy-score-link") {
+      const token = await api("/rest/v1/rpc/ladder_issue_score_link", {
+        method: "POST", body: { p_meeting: id, p_player: text("player") }
+      });
+      const url = new URL("./", location.href);
+      url.searchParams.set("meeting", id);
+      url.hash = new URLSearchParams({ score: token }).toString();
+      try {
+        await navigator.clipboard.writeText(url.href);
+      } catch {
+        window.prompt("참가자 개인 입력 링크를 복사하세요.", url.href);
+      }
+      message("개인 입력 링크를 해당 참가자에게 전달하세요.");
+      return;
+    }
+    if (action === "participant-score") {
+      const match = data.matches.find(item => item.id === id);
+      const meeting = data.meetings.find(item => item.id === selected);
+      if (!match || !meeting || match.meeting_id !== meeting.id || !canEnterScore(match, meeting)) {
+        throw new Error("이 경기는 지금 점수를 입력할 수 없습니다.");
+      }
+      const score = scorePayload(form, true);
+      await api("/rest/v1/rpc/ladder_submit_participant_score", {
+        method: "POST", auth: false, body: {
+          p_match: id, p_token: scoreToken, p_lineup: matchPositions.map(([key]) => match[key]),
+          p_score_a: score.score_a, p_score_b: score.score_b, p_timed: score.timed
+        }
+      });
+      await load();
+      return;
+    }
     if (action === "import-schedule") {
       const meeting = data.meetings.find(item => item.id === id);
       const importText = text("schedule");
@@ -750,7 +833,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "draft-schedule", "import-schedule"].includes(action) ? "" : "저장했습니다.");
+  }, ["login", "draft-schedule", "import-schedule", "copy-score-link"].includes(action) ? "" : "저장했습니다.");
 });
 
 root.addEventListener("click", event => {
