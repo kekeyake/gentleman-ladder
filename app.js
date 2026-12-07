@@ -25,6 +25,7 @@ let positionDrag;
 let profilePlayer;
 let profileFilter = "all";
 let fullProfile = false;
+const recentProfileMatches = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
 
@@ -293,8 +294,12 @@ function matchCard(match, meeting, editable) {
     return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}">${matchPlayerName(id)}
       ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}</button>`;
   }).join("");
+  const outcome = Math.sign(match.score_a - match.score_b);
+  const publicScore = scored
+    ? `<span class="match-score">${resultBadge(outcome)}<span class="score">${score}</span>${resultBadge(-outcome)}</span>`
+    : `<span class="score">${score}</span>`;
   const teams = `<span class="match-line"><span class="match-team">${team("a")}</span>
-    <span class="score">${score}</span><span class="match-team">${team("b")}</span></span>`;
+    ${publicScore}<span class="match-team">${team("b")}</span></span>`;
   const canScore = !editable && canEnterScore(match, meeting);
   const canPosition = !editable && canEnterPosition(match, meeting);
   return `${card}
@@ -421,20 +426,23 @@ function showPlayerProfile() {
         `<div class="profile-side side-${side}"><strong>${returnSides[side]} · ${rate(item.rate)}</strong><small>${item.total}경기 · ${record(item)}</small></div>`).join("")}</div>
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
       <h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
-      ${rows.length ? `<ul class="list profile-history">${admin ? rows.map(adminHistoryRow).join("") : rows.slice(0, fullProfile ? rows.length : 3).map(row => `<li>
+      ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
         <div><strong>${row.opponents.map(playerName).join(" · ")}</strong>
           <div class="meta">${escapeHtml(row.meeting.meeting_date)} · ${row.match.mode === "ladder" ? "래더" : "일반"} · 파트너 ${playerName(row.partner)}${row.side ? ` · ${returnSides[row.side]}` : ""}</div></div>
         <div class="history-result profile-result">${historyResult(row)}</div></li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
-      ${!admin && !fullProfile && rows.length > 3 ? '<button type="button" class="secondary" data-profile-full>전체 전적 보기</button>' : ""}
+      ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만 보기" : "전체 전적 보기"}</button>` : ""}
     </div>`;
   if (!dialog.open) dialog.showModal();
 }
 
+function resultBadge(outcome) {
+  const [label, tone] = outcome > 0 ? ["승", "win"] : outcome < 0 ? ["패", "loss"] : ["무", "draw"];
+  return `<span class="badge result-badge ${tone}">${label}</span>`;
+}
+
 function historyResult(row) {
-  const [result, resultClass] = row.outcome > 0 ? ["승", "win"] : row.outcome < 0 ? ["패", "loss"] : ["무", "draw"];
-  return `<strong class="score">${row.scored} : ${row.conceded}</strong>
-    <span class="badge history-outcome ${resultClass}">${result}</span>`;
+  return `<strong class="score">${row.scored} : ${row.conceded}</strong>${resultBadge(row.outcome)}`;
 }
 
 function adminHistoryRow(row) {
@@ -1088,9 +1096,11 @@ root.addEventListener("click", event => {
       fullProfile = false;
     }
     if (profileButton.dataset.profileFilter) profileFilter = profileButton.dataset.profileFilter;
-    if (profileButton.hasAttribute("data-profile-full")) fullProfile = true;
+    const toggleHistory = profileButton.hasAttribute("data-profile-full");
+    if (toggleHistory) fullProfile = !fullProfile;
     showPlayerProfile();
     if (profileButton.dataset.profileFilter) root.querySelector(`[data-profile-filter="${profileFilter}"]`)?.focus();
+    if (toggleHistory) root.querySelector(fullProfile ? "[data-profile-more]" : "[data-profile-full]")?.focus();
     return;
   }
   const swapButton = event.target.closest("[data-swap-side]");
