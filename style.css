@@ -349,3 +349,60 @@ details[open] > summary { margin-bottom: 10px; }
   .split { grid-template-columns: 1fr; }
   .score-entry { grid-template-columns: 1fr; gap: 6px; }
 }
+
+.side-ad { --side-ink: #593879; --side-wash: #f2e9f9; --side-line: #976ab7; }
+.side-deuce { --side-ink: #70450d; --side-wash: #fbefd2; --side-line: #c99034; }
+.side-tag { padding: 2px 5px; border-radius: 5px; background: var(--side-wash); color: var(--side-ink); white-space: nowrap; }
+.match-team { display: flex; flex-wrap: wrap; column-gap: 4px; }
+.match-team:last-child { justify-content: flex-end; }
+.profile-name, .profile-name:hover:not(:disabled) {
+  background: transparent; color: inherit; border: 0; padding: 4px; min-height: 36px;
+  text-decoration: underline; text-decoration-color: #a88955; text-underline-offset: 3px;
+}
+.public-match-actions { display: grid; gap: 4px; margin-top: 8px; }
+.public-match-actions summary { color: #765415; min-height: 38px; padding-block: 8px; }
+.position-form { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #faf5ea; }
+.position-team { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1fr); align-items: center; gap: 6px; }
+.position-slot, .profile-side { background: var(--side-wash); color: var(--side-ink); border: 1px solid var(--side-line); border-radius: 6px; padding: 5px; }
+.position-slot.drop-target { outline: 2px solid var(--side-line); outline-offset: 1px; }
+.position-slot :is(small, span) { display: block; text-align: center; }
+.position-slot span { margin-top: 3px; padding: 6px 3px; background: #fffefa; color: #242015; border-radius: 4px; cursor: grab; touch-action: none; user-select: none; overflow-wrap: anywhere; }
+.position-slot .dragging { opacity: .52; }
+.position-swap { grid-column: 2 / -1; justify-self: start; min-height: 36px; }
+#player-profile { inset: 0 0 0 auto; margin: 0; padding: 0; width: min(100%, 460px); max-width: 100%; height: 100dvh; max-height: 100dvh; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 12px 0 0 12px; }
+#player-profile::backdrop { background: #1d180f66; }
+.profile-top { padding: 10px 15px; border-bottom: 1px solid var(--line); position: sticky; top: 0; justify-content: space-between; background: var(--paper); }
+.profile-top h2 { margin: 0; font-size: 1.25rem; }
+.profile-body { padding: 14px; }
+.profile-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.profile-side small { display: block; margin-top: 4px; font-size: .76rem; }
+.profile-history li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.profile-body [data-profile-full] { margin-top: 10px; }
+@media (max-width: 620px) {
+  #player-profile { inset: auto 0 0; margin: 0; width: 100%; height: auto; max-height: 86dvh; border-radius: 14px 14px 0 0; }
+}
+
+.rating-table td .meta { display: block; }
+.rating-table [scope="row"] .side-tag { display: inline-block; }
+[data-rating-sort][aria-pressed="true"] { background: #242015; color: var(--ivory); }
+#player-profile.admin-profile { width: min(100%, 660px); }
+.profile-history .history-game { display: block; padding-block: 10px; }
+.history-game-line { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.history-lineup { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: center; }
+.history-duo { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.history-person { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; }
+.history-person strong { overflow-wrap: anywhere; }
+.history-person .side-tag { font-size: .68rem; padding: 1px 3px; }
+.history-slash { color: #8f8067; }
+.history-result { display: grid; gap: 2px; justify-items: end; white-space: nowrap; }
+.history-outcome.win { color: #295640; background: #e4efe6; }
+.history-outcome.loss { color: #803d2a; background: #f6e6df; }
+.history-game-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.history-time { color: #764418; background: #f8edd6; }
+.history-edit { min-height: 32px; margin-inline-start: auto; padding: 3px 7px; font-size: .8rem; }
+@media (max-width: 620px) {
+  .history-duo { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .history-slash { display: none; }
+  .history-person { flex-wrap: wrap; gap: 2px; }
+  .history-game-line, .history-lineup { gap: 5px; }
+}
