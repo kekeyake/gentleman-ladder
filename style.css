@@ -290,6 +290,10 @@ button:disabled { opacity: .55; cursor: wait; }
   margin-top: 8px;
   background: #fffefa;
 }
+.match.correction-target {
+  outline: 3px solid #9a650d;
+  outline-offset: 2px;
+}
 .court-tone-1 { --court-accent: #3c755e; --court-wash: #e3f0e7; --court-ink: #214b3a; }
 .court-tone-2 { --court-accent: #3f6a96; --court-wash: #e5edf8; --court-ink: #284a72; }
 .court-tone-3 { --court-accent: #a76b2e; --court-wash: #f9edda; --court-ink: #69431d; }

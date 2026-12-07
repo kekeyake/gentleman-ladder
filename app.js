@@ -23,6 +23,7 @@ let noticeTimeout;
 let scheduleDraft;
 let positionDrag;
 let profilePlayer;
+let correctionMatchId;
 let profileFilter = "all";
 let fullProfile = false;
 const recentProfileMatches = 3;
@@ -284,7 +285,8 @@ function matchCard(match, meeting, editable) {
   const score = scored ? `${match.score_a} : ${match.score_b}` : "vs";
   const status = scored ? (match.timed ? "시간 종료" : "기록 완료") : "경기 예정";
   const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
-  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtIndex + 1}" tabindex="-1">`;
+  const isCorrectionTarget = editable && match.id === correctionMatchId;
+  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtIndex + 1}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
     <span class="meta">${status}</span>
@@ -925,6 +927,7 @@ root.addEventListener("change", event => {
   }
   if (event.target.id !== "meeting-select") return;
   selected = event.target.value;
+  correctionMatchId = undefined;
   render();
 });
 
@@ -1091,6 +1094,7 @@ root.addEventListener("click", event => {
       if (!admin || !match) return;
       root.querySelector("#player-profile").close();
       selected = match.meeting_id;
+      correctionMatchId = match.id;
       render();
       const card = document.getElementById("match-" + match.id);
       card?.scrollIntoView({block:"center"});
