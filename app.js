@@ -938,6 +938,19 @@ root.addEventListener("input", event => {
   if (save) save.disabled = field.value.trim() !== scheduleDraft.importText;
 });
 
+function highlightCorrectionCard(event) {
+  if (!admin || !session) return;
+  const card = event.target.closest(".match[id^='match-']");
+  if (!card) return;
+  const matchId = card.id.slice("match-".length);
+  if (matchId === correctionMatchId) return;
+  root.querySelector(".match.correction-target")?.classList.remove("correction-target");
+  correctionMatchId = matchId;
+  card.classList.add("correction-target");
+}
+
+root.addEventListener("focusin", highlightCorrectionCard);
+
 root.addEventListener("submit", event => {
   event.preventDefault();
   const { action, id } = event.target.dataset;
@@ -1072,6 +1085,7 @@ root.addEventListener("submit", event => {
 });
 
 root.addEventListener("click", event => {
+  highlightCorrectionCard(event);
   const guestButton = event.target.closest("[data-rating-guests]");
   if (guestButton) {
     const mode = guestButton.dataset.ratingGuests;
@@ -1162,6 +1176,7 @@ root.addEventListener("click", event => {
       } finally {
         storeSession(null);
         scheduleDraft = null;
+        correctionMatchId = undefined;
         render();
       }
     }
