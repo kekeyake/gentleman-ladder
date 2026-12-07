@@ -623,7 +623,7 @@ function ratingPanel() {
       <p class="meta">전체 모임의 래더 복식 기록 · 첫 경기부터 잠정 점수 반영</p>
       <button type="button" class="secondary" data-click="refresh-ratings">기록 새로고침</button>
     </div>
-    <div class="row rating-toolbar" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
+    <div class="rating-sort" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
     ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table">
       <thead><tr>
         <th scope="col">선수 · 주 포지션 후보</th><th scope="col">레이팅</th><th scope="col">래더 다승</th><th scope="col">애드(백)</th><th scope="col">듀스(포)</th>
