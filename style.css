@@ -222,6 +222,15 @@ main { max-width: 1040px; margin: auto; padding: 24px 24px 48px; }
 
 .stack > * + * { margin-top: 12px; }
 
+.rating-toolbar { justify-content: space-between; margin-bottom: 10px; }
+.rating-toolbar p { margin: 0; }
+.rating-table-wrap { overflow-x: auto; }
+.rating-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rating-table th, .rating-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.rating-table thead { background: #f3eddf; font-size: .88rem; }
+.rating-table :is(th, td):not(:first-child) { white-space: nowrap; }
+.rating-table tbody th { overflow-wrap: anywhere; }
+
 .button, button {
   border: 1px solid #62471d;
   background: #242015;

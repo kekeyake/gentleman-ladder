@@ -1,3 +1,5 @@
+import { calculateRatings, placementMatches } from "./rating.js?v=admin-rating";
+
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
 const root = document.querySelector("#app");
@@ -208,6 +210,16 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
 
 const rest = (table, query = "", options = {}) => api("/rest/v1/ladder_" + table + query, options);
 
+async function adminRecords(table, order) {
+  const pageSize = 500;
+  const records = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await rest(table, `?order=${order},id.asc&limit=${pageSize}&offset=${offset}`);
+    records.push(...page);
+    if (page.length < pageSize) return records;
+  }
+}
+
 async function update(table, id, body, condition = "") {
   const result = await rest(table, "?id=eq." + encodeURIComponent(id) + condition, {
     method: "PATCH", body, prefer: "return=representation"
@@ -231,9 +243,9 @@ async function load() {
       throw new Error("이 계정에 운영 권한이 없습니다. 관리자 등록 SQL을 확인하세요.");
     }
     const [players, meetings, matches] = await Promise.all([
-      rest("players", "?order=nickname.asc"),
-      rest("meetings", "?order=meeting_date.desc,starts_at.desc,created_at.desc"),
-      rest("matches", "?order=round.asc,court.asc")
+      adminRecords("players", "nickname.asc"),
+      adminRecords("meetings", "meeting_date.desc,starts_at.desc,created_at.desc"),
+      adminRecords("matches", "round.asc,court.asc")
     ]);
     data = { players, meetings, matches };
   } else {
@@ -496,6 +508,32 @@ function addMatchPanel(meeting) {
   return `<section class="panel"><h2>대진 추가</h2>${matchForm(meeting)}</section>`;
 }
 
+function ratingPanel() {
+  const ratings = calculateRatings(data).sort((a, b) =>
+    Number(Boolean(b.matches)) - Number(Boolean(a.matches)) ||
+    b.rating - a.rating || nickname(a.id).localeCompare(nickname(b.id), "ko")
+  );
+  return `<details id="ratings-panel" class="panel rating-panel">
+    <summary>개인 레이팅</summary>
+    <div class="row rating-toolbar">
+      <p class="meta">전체 모임의 래더 복식 기록 · 첫 경기부터 잠정 점수 반영</p>
+      <button type="button" class="secondary" data-click="refresh-ratings">기록 새로고침</button>
+    </div>
+    ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table">
+      <thead><tr>
+        <th scope="col">선수</th><th scope="col">레이팅</th><th scope="col">래더 전적</th><th scope="col">배치</th>
+      </tr></thead>
+      <tbody>${ratings.map(player => `<tr>
+        <th scope="row">${matchPlayerName(player.id)}</th>
+        <td>${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}</td>
+        <td>${player.matches}<span class="meta">경기</span><br><span class="meta">${player.wins}승 ${player.draws}무 ${player.losses}패</span></td>
+        <td>${Math.min(player.matches, placementMatches)}/${placementMatches}<br>
+          <span class="meta">${player.matches >= placementMatches ? "완료" : "배치 중"}</span></td>
+      </tr>`).join("")}</tbody>
+    </table></div>` : '<p class="muted">등록된 선수가 없습니다.</p>'}
+  </details>`;
+}
+
 function adminView() {
   if (!session) return `<section class="panel"><h2>관리자 로그인</h2><form data-action="login" class="stack">
     <label class="field">이메일<input type="email" name="email" autocomplete="username" required></label>
@@ -503,6 +541,7 @@ function adminView() {
     <button>로그인</button></form></section>`;
   const meeting = data.meetings.find(item => item.id === selected);
   return `<div class="toolbar"><strong>관리자</strong><button class="secondary" data-click="logout">로그아웃</button></div>
+    ${ratingPanel()}
     <div class="split">${playerPanel()}${meetingPanel()}</div>
     ${meeting ? `<section class="panel stack">${meetingSelector()}
       <div class="row">${meetingSchedule(meeting)}</div>
@@ -516,9 +555,11 @@ function adminView() {
 
 function render() {
   const playersOpen = root.querySelector("#registered-players")?.open;
+  const ratingsOpen = root.querySelector("#ratings-panel")?.open;
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
   if (playersOpen && session) root.querySelector("#registered-players").open = true;
+  if (ratingsOpen && session) root.querySelector("#ratings-panel").open = true;
 }
 
 async function run(button, action, success) {
@@ -811,6 +852,10 @@ root.addEventListener("click", event => {
   const { click, id } = button.dataset;
   const meeting = data.meetings.find(item => item.id === id);
 
+  if (click === "refresh-ratings") {
+    run(button, load, "경기 기록을 업데이트했습니다.");
+    return;
+  }
   if (click === "copy-schedule-prompt") {
     run(button, async () => {
       const rounds = root.querySelector('[data-action="draft-schedule"] [name="rounds"]');
