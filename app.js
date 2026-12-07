@@ -475,7 +475,7 @@ function playerPanel() {
   for (const player of data.players) {
     if (player.club_role) roles.add(player.club_role);
   }
-  return `<section class="panel"><h2>선수 등록</h2>
+  return `<section class="panel" id="player-registration"><h2>선수 등록</h2>
     <datalist id="club-roles">${[...roles].map(role => `<option value="${escapeHtml(role)}"></option>`).join("")}</datalist>
     <form data-action="player" class="stack">
       <div class="grid"><label class="field">닉네임<input name="nickname" required maxlength="30"></label>
@@ -509,7 +509,8 @@ function meetingPanel() {
       <label class="field">날짜<input type="date" name="date" value="${today()}" required></label>
       <label class="field">장소<input name="venue" value="학익배수지" maxlength="100" required></label>
       ${meetingScheduleFields({ starts_at: "20:00", ends_at: "22:00", courts: ["1코트", "2코트"] })}
-    </div><button>모임 만들기</button></form></section>`;
+    </div><p class="meta">등록된 클럽원은 기본으로 포함됩니다. 불참자와 게스트는 참가 명단에서 조정하세요.</p>
+    <button>모임 만들기</button></form></section>`;
 }
 
 function meetingScheduleFields(meeting) {
@@ -540,12 +541,21 @@ function playerField(label, key, roster, selectedPlayer) {
 }
 
 function rosterPanel(meeting) {
-  const players = [...data.players].sort((a, b) => a.kind === b.kind ? a.nickname.localeCompare(b.nickname, "ko") : a.kind === "member" ? -1 : 1);
+  const players = [...data.players].sort((a, b) => a.nickname.localeCompare(b.nickname, "ko"));
+  const members = players.filter(p => p.kind === "member");
+  const guests = players.filter(isGuest);
+  const attendingGuests = guests.filter(p => meeting.roster.includes(p.id)).length;
+  const playerCheckbox = p => `<label class="chip">
+    <input type="checkbox" name="player" value="${escapeHtml(p.id)}" ${meeting.roster.includes(p.id) ? "checked" : ""} ${meeting.closed ? "disabled" : ""}>
+    ${escapeHtml(p.nickname)}</label>`;
   return `<section class="panel"><h2>참가 명단 ${meeting.roster.length}명</h2>
-    <form data-action="roster" data-id="${meeting.id}">
-      <div class="chips">${players.map(p => `<label class="chip">
-        <input type="checkbox" name="player" value="${p.id}" ${meeting.roster.includes(p.id) ? "checked" : ""} ${meeting.closed ? "disabled" : ""}>
-        ${escapeHtml(p.nickname)}${p.kind === "guest" ? ' <span class="badge guest">게스트</span>' : ""}</label>`).join("") || '<span class="muted">선수를 먼저 등록하세요.</span>'}</div>
+    <form class="stack" data-action="roster" data-id="${meeting.id}">
+      <div><strong>클럽원</strong>
+        <div class="chips">${members.map(playerCheckbox).join("") || '<span class="muted">등록된 클럽원이 없습니다.</span>'}</div></div>
+      ${guests.length ? `<details${attendingGuests ? " open" : ""}>
+        <summary>게스트 ${attendingGuests}명 참가${meeting.closed ? "" : " · 등록 게스트 선택"}</summary>
+        <div class="chips">${guests.map(playerCheckbox).join("")}</div></details>` : ""}
+      ${meeting.closed ? "" : '<p class="meta">처음 오는 게스트는 <a href="#player-registration">선수 등록</a>에서 게스트로 추가한 뒤 이 명단에서 선택하세요.</p>'}
       ${meeting.closed ? "" : "<button>명단 저장</button>"}</form></section>`;
 }
 
@@ -1022,7 +1032,8 @@ root.addEventListener("submit", event => {
     }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
-        meeting_date: text("date"), venue: text("venue"), ...schedulePayload(form)
+        meeting_date: text("date"), venue: text("venue"), ...schedulePayload(form),
+        roster: data.players.filter(player => player.kind === "member").map(player => player.id)
       });
       selected = meeting.id;
     }
