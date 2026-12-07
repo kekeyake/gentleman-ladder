@@ -374,6 +374,13 @@ details[open] > summary { margin-bottom: 10px; }
 .profile-top { padding: 10px 15px; border-bottom: 1px solid var(--line); position: sticky; top: 0; justify-content: space-between; background: var(--paper); }
 .profile-top h2 { margin: 0; font-size: 1.25rem; }
 .profile-body { padding: 14px; }
+.profile-ranking { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border: 1px solid var(--line); border-radius: 8px; background: #faf5ea; }
+.profile-ranking > div { padding: 9px 12px; }
+.profile-ranking > div + div { border-inline-start: 1px solid var(--line); }
+.profile-ranking dt { color: var(--muted); font-size: .8rem; }
+.profile-ranking dd { margin: 3px 0 0; }
+.profile-ranking strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.profile-ranking .badge { margin-inline-start: 3px; }
 .profile-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .profile-side small { display: block; margin-top: 4px; font-size: .76rem; }
 .profile-history li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -409,6 +416,8 @@ details[open] > summary { margin-bottom: 10px; }
 .history-result { display: grid; gap: 2px; justify-items: end; white-space: nowrap; }
 .history-outcome.win { color: #295640; background: #e4efe6; }
 .history-outcome.loss { color: #803d2a; background: #f6e6df; }
+.history-result.profile-result { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.profile-result .history-outcome.draw { color: #4e4b47; background: #eae7df; }
 .history-game-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
 .history-time { color: #764418; background: #f8edd6; }
 .history-edit { min-height: 32px; margin-inline-start: auto; padding: 3px 7px; font-size: .8rem; }

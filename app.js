@@ -399,17 +399,24 @@ function showPlayerProfile() {
   const position = primaryPosition(playerHistory(data, profilePlayer, "ladder"));
   const rate = value => value === null ? "—" : `${value}%`;
   const record = item => `${item.wins}승 ${item.draws}무 ${item.losses}패`;
-  const adminRating = admin ? calculateRatings(data).find(player => player.id === profilePlayer) : null;
+  const playerRating = calculateRatings(data).find(player => player.id === profilePlayer);
+  const ratingValue = playerRating?.matches ? Math.round(playerRating.rating).toLocaleString("ko-KR") : null;
   dialog.innerHTML = `<div class="profile-top row"><h2 id="player-profile-title">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
     <button type="button" class="secondary" data-profile-close>닫기</button></div>
     <div class="profile-body">
+      ${admin ? "" : `<dl class="profile-ranking">
+        <div><dt>레이팅</dt><dd><strong>${ratingValue ?? "기록 없음"}</strong>
+          ${ratingValue && playerRating.matches < placementMatches ? '<span class="badge">잠정</span>' : ""}</dd>
+          <dd class="meta">공개 래더 기준</dd></div>
+        <div><dt>등급</dt><dd><strong>준비 중</strong></dd></div>
+      </dl>`}
       <p class="meta">${returnSides[position] ? `주 포지션 후보 · ${returnSides[position]} (래더)`
         : position === "tie" ? "주 포지션 보류 · 래더 승률 동률" : "주 포지션 집계 중 · 자리별 래더 승패 5경기 필요"}</p>
       <div class="row" role="group" aria-label="경기 구분">
         ${Object.entries({all:"전체",ladder:"래더",casual:"일반"}).map(([key,label]) =>
           `<button type="button" class="${key === profileFilter ? "" : "secondary"}" data-profile-filter="${key}" aria-pressed="${key === profileFilter}">${label}</button>`).join("")}
       </div>
-      <p>${adminRating?.matches ? `레이팅 ${Math.round(adminRating.rating).toLocaleString("ko-KR")} · ` : ""}${summary.total}경기 · ${record(summary)} · 승률 ${rate(summary.rate)}</p>
+      <p>${admin && ratingValue ? `레이팅 ${ratingValue} · ` : ""}${summary.total}경기 · ${record(summary)} · 승률 ${rate(summary.rate)}</p>
       <div class="profile-sides">${Object.entries(bySide).map(([side,item]) =>
         `<div class="profile-side side-${side}"><strong>${returnSides[side]} · ${rate(item.rate)}</strong><small>${item.total}경기 · ${record(item)}</small></div>`).join("")}</div>
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
@@ -417,11 +424,17 @@ function showPlayerProfile() {
       ${rows.length ? `<ul class="list profile-history">${admin ? rows.map(adminHistoryRow).join("") : rows.slice(0, fullProfile ? rows.length : 3).map(row => `<li>
         <div><strong>${row.opponents.map(playerName).join(" · ")}</strong>
           <div class="meta">${escapeHtml(row.meeting.meeting_date)} · ${row.match.mode === "ladder" ? "래더" : "일반"} · 파트너 ${playerName(row.partner)}${row.side ? ` · ${returnSides[row.side]}` : ""}</div></div>
-        <strong class="score">${row.scored} : ${row.conceded}</strong></li>`).join("")}</ul>`
+        <div class="history-result profile-result">${historyResult(row)}</div></li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
       ${!admin && !fullProfile && rows.length > 3 ? '<button type="button" class="secondary" data-profile-full>전체 전적 보기</button>' : ""}
     </div>`;
   if (!dialog.open) dialog.showModal();
+}
+
+function historyResult(row) {
+  const [result, resultClass] = row.outcome > 0 ? ["승", "win"] : row.outcome < 0 ? ["패", "loss"] : ["무", "draw"];
+  return `<strong class="score">${row.scored} : ${row.conceded}</strong>
+    <span class="badge history-outcome ${resultClass}">${result}</span>`;
 }
 
 function adminHistoryRow(row) {
@@ -436,13 +449,11 @@ function adminHistoryRow(row) {
     return `<span class="history-person"><strong>${matchPlayerName(id)}</strong>
       ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}</span>`;
   }).join('<span class="history-slash" aria-hidden="true">/</span>');
-  const [result, resultClass] = row.outcome > 0 ? ["승", "win"] : row.outcome < 0 ? ["패", "loss"] : ["무", "draw"];
   return `<li class="history-game">
     <div class="history-game-line"><div class="history-lineup">
       <div class="history-duo">${pair([profilePlayer, row.partner], mine)}</div><span class="meta">vs</span>
       <div class="history-duo">${pair(opponents, other)}</div>
-    </div><div class="history-result"><strong class="score">${row.scored} : ${row.conceded}</strong>
-      <span class="badge history-outcome ${resultClass}">${result}</span></div></div>
+    </div><div class="history-result">${historyResult(row)}</div></div>
     <div class="meta history-game-meta">
       <span>${escapeHtml(meeting.meeting_date)} · ${match.round}순서 · ${escapeHtml(match.court)} · ${match.mode === "ladder" ? "래더" : "일반"}</span>
       ${match.timed ? '<span class="badge history-time">시간 종료</span>' : ""}
