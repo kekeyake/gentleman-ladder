@@ -26,6 +26,7 @@ let profilePlayer;
 let profileFilter = "all";
 let fullProfile = false;
 let ratingSort = "rating";
+let showRatingGuests = false;
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -33,10 +34,10 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format();
 const nickname = id => data.players.find(player => player.id === id)?.nickname ?? "선수";
 const playerName = id => escapeHtml(nickname(id));
+const isGuest = player => player?.kind === "guest" || player?.is_guest === true;
 function matchPlayerName(id) {
   const player = data.players.find(item => item.id === id);
-  const guest = player?.kind === "guest" || player?.is_guest === true;
-  return `${escapeHtml(player?.nickname ?? "선수")}${guest ? '<abbr class="guest-mark" title="게스트" aria-label="게스트">G</abbr>' : ""}`;
+  return `${escapeHtml(player?.nickname ?? "선수")}${isGuest(player) ? '<abbr class="guest-mark" title="게스트" aria-label="게스트">G</abbr>' : ""}`;
 }
 const byMeeting = id => data.matches.filter(match => match.meeting_id === id && !match.canceled);
 const isScored = match => match.score_a !== null;
@@ -611,7 +612,8 @@ function addMatchPanel(meeting) {
 }
 
 function ratingPanel() {
-  const ratings = calculateRatings(data).sort((a, b) =>
+  const guests = new Set(data.players.filter(isGuest).map(player => player.id));
+  const ratings = calculateRatings(data).filter(player => showRatingGuests || !guests.has(player.id)).sort((a, b) =>
     (ratingSort === "wins" ? b.wins - a.wins : 0) ||
     Number(Boolean(b.matches)) - Number(Boolean(a.matches)) ||
     b.rating - a.rating || nickname(a.id).localeCompare(nickname(b.id), "ko")
@@ -623,7 +625,13 @@ function ratingPanel() {
       <p class="meta">전체 모임의 래더 복식 기록 · 첫 경기부터 잠정 점수 반영</p>
       <button type="button" class="secondary" data-click="refresh-ratings">기록 새로고침</button>
     </div>
-    <div class="rating-sort" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
+    <div class="rating-controls">
+      <div class="rating-segment" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
+      <div class="rating-segment" role="group" aria-label="게스트 표시">
+        <button type="button" class="secondary" data-rating-guests="exclude" aria-pressed="${!showRatingGuests}">게스트 제외</button>
+        <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
+      </div>
+    </div>
     ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table">
       <thead><tr>
         <th scope="col">선수 · 주 포지션 후보</th><th scope="col">레이팅</th><th scope="col">래더 다승</th><th scope="col">애드(백)</th><th scope="col">듀스(포)</th>
@@ -642,7 +650,7 @@ function ratingPanel() {
             <small class="meta">${summary.total}경기</small></td>`).join("")}
         </tr>`;
       }).join("")}</tbody>
-    </table></div>` : '<p class="muted">등록된 선수가 없습니다.</p>'}
+    </table></div>` : `<p class="muted">${data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
   </details>`;
 }
 
@@ -1031,6 +1039,14 @@ root.addEventListener("submit", event => {
 });
 
 root.addEventListener("click", event => {
+  const guestButton = event.target.closest("[data-rating-guests]");
+  if (guestButton) {
+    const mode = guestButton.dataset.ratingGuests;
+    showRatingGuests = mode === "include";
+    render();
+    root.querySelector(`[data-rating-guests="${mode}"]`)?.focus();
+    return;
+  }
   const sortButton = event.target.closest("[data-rating-sort]");
   if (sortButton) {
     ratingSort = sortButton.dataset.ratingSort;

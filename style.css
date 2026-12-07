@@ -384,18 +384,19 @@ details[open] > summary { margin-bottom: 10px; }
 
 .rating-table td .meta { display: block; }
 .rating-table [scope="row"] .side-tag { display: inline-block; }
-.rating-sort { display: flex; justify-content: flex-start; gap: 0; margin-bottom: 10px; }
-.rating-sort button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.rating-sort button:last-child { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
-.rating-sort [aria-pressed="true"],
-.rating-sort [aria-pressed="true"]:hover:not(:disabled) {
+.rating-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.rating-segment { display: flex; }
+.rating-segment button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.rating-segment button:last-child { margin-inline-start: -1px; border-start-start-radius: 0; border-end-start-radius: 0; }
+.rating-segment [aria-pressed="true"],
+.rating-segment [aria-pressed="true"]:hover:not(:disabled) {
   position: relative;
   z-index: 1;
   background: #242015;
   color: var(--ivory);
   border-color: #62471d;
 }
-.rating-sort button:focus-visible { position: relative; z-index: 2; }
+.rating-segment button:focus-visible { position: relative; z-index: 2; }
 #player-profile.admin-profile { width: min(100%, 660px); }
 .profile-history .history-game { display: block; padding-block: 10px; }
 .history-game-line { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
