@@ -286,7 +286,7 @@ function matchCard(match, meeting, editable) {
   const status = scored ? (match.timed ? "시간 종료" : "기록 완료") : "경기 예정";
   const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
   const isCorrectionTarget = editable && match.id === correctionMatchId;
-  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtIndex + 1}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
+  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
     <span class="meta">${status}</span>
@@ -653,8 +653,8 @@ function ratingPanel() {
   return `<details id="ratings-panel" class="panel rating-panel">
     <summary>개인 레이팅</summary>
     <div class="row rating-toolbar">
-      <p class="meta">전체 모임의 래더 복식 기록 · 첫 경기부터 잠정 점수 반영</p>
-      <button type="button" class="secondary" data-click="refresh-ratings">기록 새로고침</button>
+      <p class="meta">전체 래더 복식 · 첫 경기부터 반영</p>
+      <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
     <div class="rating-controls">
       <div class="rating-segment" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
@@ -674,9 +674,9 @@ function ratingPanel() {
         return `<tr role="row">
           <th scope="row" role="rowheader"><button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${matchPlayerName(player.id)}</button>
             ${returnSides[position] ? `<small class="side-tag side-${position}">${returnSides[position]}</small>` : `<small class="meta">${position === "tie" ? "동률" : "집계 중"}</small>`}</th>
-          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">레이팅</span>${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}
+          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">레이팅</span><strong class="rating-value">${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}</strong>
             <small class="meta">배치 ${Math.min(player.matches, placementMatches)}/${placementMatches}</small></td>
-          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">래더 다승</span>${player.wins}승<small class="meta">${player.matches}경기</small></td>
+          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">래더 다승</span><strong>${player.wins}승</strong><small class="meta">${player.matches}경기</small></td>
           ${Object.entries(sides).map(([side,summary]) => `<td role="cell"><span class="rating-mobile-label" aria-hidden="true">${returnSides[side]}</span><span class="side-tag side-${side}">${summary.rate === null ? "—" : `${summary.rate}%`}</span>
             <small class="meta">${summary.total}경기</small></td>`).join("")}
         </tr>`;
