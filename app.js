@@ -293,14 +293,14 @@ function matchCard(match, meeting, editable) {
     ${editable && scored ? `<strong class="score match-result">${score}</strong>` : ""}</span>`;
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
-    return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}">${matchPlayerName(id)}
+    return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
       ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}</button>`;
   }).join("");
   const outcome = Math.sign(match.score_a - match.score_b);
   const publicScore = scored
     ? `<span class="match-score">${resultBadge(outcome)}<span class="score">${score}</span>${resultBadge(-outcome)}</span>`
-    : `<span class="score">${score}</span>`;
-  const teams = `<span class="match-line"><span class="match-team">${team("a")}</span>
+    : `<span class="score match-versus">${score}</span>`;
+  const teams = `<span class="match-line public-match-line"><span class="match-team">${team("a")}</span>
     ${publicScore}<span class="match-team">${team("b")}</span></span>`;
   const canScore = !editable && canEnterScore(match, meeting);
   const canPosition = !editable && canEnterPosition(match, meeting);
@@ -663,21 +663,21 @@ function ratingPanel() {
         <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
       </div>
     </div>
-    ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table">
-      <thead><tr>
-        <th scope="col">선수 · 주 포지션 후보</th><th scope="col">레이팅</th><th scope="col">래더 다승</th><th scope="col">애드(백)</th><th scope="col">듀스(포)</th>
+    ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table" role="table">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">선수 · 주 포지션 후보</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드(백)</th><th scope="col" role="columnheader">듀스(포)</th>
       </tr></thead>
-      <tbody>${ratings.map(player => {
+      <tbody role="rowgroup">${ratings.map(player => {
         const rows = playerHistory(data,player.id,"ladder");
         const position = primaryPosition(rows);
         const sides = sideSummary(rows);
-        return `<tr>
-          <th scope="row"><button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${matchPlayerName(player.id)}</button>
+        return `<tr role="row">
+          <th scope="row" role="rowheader"><button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${matchPlayerName(player.id)}</button>
             ${returnSides[position] ? `<small class="side-tag side-${position}">${returnSides[position]}</small>` : `<small class="meta">${position === "tie" ? "동률" : "집계 중"}</small>`}</th>
-          <td>${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}
+          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">레이팅</span>${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}
             <small class="meta">배치 ${Math.min(player.matches, placementMatches)}/${placementMatches}</small></td>
-          <td>${player.wins}승<small class="meta">${player.matches}경기</small></td>
-          ${Object.entries(sides).map(([side,summary]) => `<td><span class="side-tag side-${side}">${summary.rate === null ? "—" : `${summary.rate}%`}</span>
+          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">래더 다승</span>${player.wins}승<small class="meta">${player.matches}경기</small></td>
+          ${Object.entries(sides).map(([side,summary]) => `<td role="cell"><span class="rating-mobile-label" aria-hidden="true">${returnSides[side]}</span><span class="side-tag side-${side}">${summary.rate === null ? "—" : `${summary.rate}%`}</span>
             <small class="meta">${summary.total}경기</small></td>`).join("")}
         </tr>`;
       }).join("")}</tbody>
