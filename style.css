@@ -238,6 +238,11 @@ main { max-width: 1040px; margin: auto; padding: 24px 24px 48px; }
 .field input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
 
 .stack > * + * { margin-top: 12px; }
+.match-form-team { min-width: 0; margin-inline: 0; margin-bottom: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.match-form-team legend { padding-inline: 4px; color: var(--ink); font-weight: 800; }
+.match-form-positions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.match-form-positions .field { min-width: 0; }
+.match-form-pair { margin-top: 8px; }
 
 .rating-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
 .rating-toolbar p { margin: 0; }
@@ -473,9 +478,11 @@ details[open] > summary { margin-bottom: 10px; }
 .profile-side small { display: block; margin-top: 4px; font-size: .76rem; }
 .profile-history .profile-match { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; }
 .profile-opponents, .profile-match-partner { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
-.profile-match-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.profile-versus { color: var(--muted); font-size: .78rem; margin-inline-end: 2px; }
+.profile-match-meta { grid-column: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; }
 .profile-match-date { white-space: nowrap; }
-.profile-match-meta .side-tag { font-size: .75rem; }
+.profile-match .profile-result, .profile-match-position { grid-column: 2; justify-self: end; }
+.profile-match-position { font-size: .75rem; }
 .profile-body [data-profile-full] { margin-top: 10px; }
 @media (max-width: 620px) {
   #player-profile { inset: auto 0 0; margin: 0; width: 100%; height: auto; max-height: 86dvh; border-radius: 14px 14px 0 0; }

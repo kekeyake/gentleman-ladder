@@ -45,7 +45,7 @@ function matchPlayerName(id) {
 const byMeeting = id => data.matches.filter(match => match.meeting_id === id && !match.canceled);
 const isScored = match => match.score_a !== null;
 const sortMatches = (a, b) => a.round - b.round || a.court.localeCompare(b.court, "ko", { numeric: true });
-const matchPositions = [["a1", `A팀 ${returnSides.deuce}`], ["a2", `A팀 ${returnSides.ad}`], ["b1", `B팀 ${returnSides.deuce}`], ["b2", `B팀 ${returnSides.ad}`]];
+const matchPositions = [["a1", returnSides.deuce], ["a2", returnSides.ad], ["b1", returnSides.deuce], ["b2", returnSides.ad]];
 const importColumns = ["순서", "코트", "A팀1", "A팀2", "B팀1", "B팀2", "모드"];
 const importHeader = importColumns.join("\t");
 
@@ -452,13 +452,13 @@ function showPlayerProfile() {
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
       <h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
       ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
-        <strong class="profile-opponents">${row.opponents.map(playerName).join(" · ")}</strong>
+        <strong class="profile-opponents"><span class="profile-versus">vs</span> ${row.opponents.map(playerName).join(" · ")}</strong>
         <div class="history-result profile-result">${historyResult(row)}</div>
         <div class="meta profile-match-meta">
-          <span class="profile-match-date">${escapeHtml(row.meeting.meeting_date)} · ${row.match.mode === "ladder" ? "래더" : "일반"}</span>
-          <span class="profile-match-partner">파트너 ${playerName(row.partner)}</span>
-          ${row.side ? `<span class="side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}
-        </div></li>`).join("")}</ul>`
+          <span class="profile-match-date">${row.match.mode === "ladder" ? "래더" : "일반"} · ${escapeHtml(row.meeting.meeting_date)}</span>
+          <span class="profile-match-partner">· 페어 ${playerName(row.partner)}</span>
+        </div>
+        ${row.side ? `<span class="profile-match-position side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}</li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
       ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만 보기" : "전체 전적 보기"}</button>` : ""}
     </div>`;
@@ -622,11 +622,12 @@ function matchForm(meeting, match) {
     <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts, match?.court)}</select></label>
     <label class="field">순서<input name="round" type="number" min="1" max="99" value="${round}" required></label>
     <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${match?.mode === "casual" ? " selected" : ""}>일반</option></select></label></div>
-    ${pairOptions ? `<div class="grid">
-      <label class="field">A팀 고정 페어<select data-pair-team="a"><option value="">페어 선택</option>${pairOptions}</select></label>
-      <label class="field">B팀 고정 페어<select data-pair-team="b"><option value="">페어 선택</option>${pairOptions}</select></label>
-    </div>` : ""}
-    <div class="grid">${matchPositions.map(([key, label]) => playerField(label, key, meeting.roster, assigned?.[key])).join("")}</div>
+    ${["a", "b"].map(team => `<fieldset class="match-form-team">
+      <legend>${team.toUpperCase()}팀</legend>
+      <div class="match-form-positions">${matchPositions.filter(([key]) => key.startsWith(team)).map(([key, label]) =>
+        playerField(label, key, meeting.roster, assigned?.[key])).join("")}</div>
+      ${pairOptions ? `<label class="field match-form-pair">고정 페어<select data-pair-team="${team}"><option value="">페어 선택</option>${pairOptions}</select></label>` : ""}
+    </fieldset>`).join("")}
     <button>${match ? "대진 저장" : "대진 추가"}</button>
   </form>`;
 }
