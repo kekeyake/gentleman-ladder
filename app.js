@@ -287,8 +287,9 @@ function matchCard(match, meeting, editable) {
   const score = scored ? `${match.score_a} : ${match.score_b}` : "vs";
   const status = scored ? (match.timed ? "시간 종료" : "기록 완료") : "경기 예정";
   const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
+  const courtNumber = match.court.trim().match(/^([1-8])(?:\s*코트)?$/)?.[1];
   const isCorrectionTarget = editable && match.id === correctionMatchId;
-  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
+  const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtNumber ?? courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
     <span class="meta">${status}</span>
