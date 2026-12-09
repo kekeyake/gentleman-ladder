@@ -576,8 +576,11 @@ function playerPanel() {
   for (const player of data.players) {
     if (player.club_role) roles.add(player.club_role);
   }
-  const active = data.players.filter(player => !player.archived);
-  const archived = data.players.filter(player => player.archived);
+  const groups = [
+    ["registered-guests", "게스트", data.players.filter(player => !player.archived && isGuest(player))],
+    ["registered-members", "클럽원", data.players.filter(player => !player.archived && !isGuest(player))],
+    ["archived-players", "보관된 선수", data.players.filter(player => player.archived)]
+  ];
   return `<section class="panel" id="player-registration"><h2>선수 등록</h2>
     <datalist id="club-roles">${[...roles].map(role => `<option value="${escapeHtml(role)}"></option>`).join("")}</datalist>
     <form data-action="player" class="stack">
@@ -587,10 +590,9 @@ function playerPanel() {
       <label class="field">관리자 메모<input name="note" maxlength="200"></label></div>
       <button>선수 등록</button></form>
     ${registrationReview ? playerRegistrationReview(registrationReview) : ""}
-    <details id="registered-players" class="stack"><summary>등록 선수 ${active.length}명</summary>
-      <ul class="list">${active.map(playerListItem).join("") || "<li>등록된 선수가 없습니다.</li>"}</ul></details>
-    ${archived.length ? `<details><summary>보관된 선수 ${archived.length}명</summary>
-      <ul class="list">${archived.map(playerListItem).join("")}</ul></details>` : ""}
+    <div class="player-groups">${groups.map(([id, label, players]) => `<details id="${id}" class="player-group" data-player-group${id === "registered-guests" ? " open" : ""}>
+      <summary>${label} ${players.length}명</summary>
+      ${players.length ? `<ul class="list">${players.map(playerListItem).join("")}</ul>` : `<p class="meta">표시할 선수가 없습니다.</p>`}</details>`).join("")}</div>
   </section>`;
 }
 
@@ -625,17 +627,21 @@ function playerListItem(player) {
   const badge = isMember ? player.club_role || "클럽원" : "게스트";
   const badgeClass = isMember ? (player.club_role ? "badge role" : "badge") : "badge guest";
   const name = escapeHtml(player.nickname);
+  const archiveButton = `<button type="button" class="secondary player-archive" data-click="archive-player" data-id="${escapeHtml(player.id)}" aria-label="${name} 선수 보관">${isMember ? "선수 보관" : "보관"}</button>`;
   return `<li>
-    <div class="row"><strong>${name}</strong> <span class="${badgeClass}">${escapeHtml(badge)}</span> <span class="meta">${escapeHtml(player.note)}</span></div>
+    <div class="player-list-row"><div class="player-list-identity"><strong>${name}</strong>
+      ${player.archived || player.club_role ? `<span class="${badgeClass}">${escapeHtml(badge)}</span>` : ""}
+      ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}</div>
+      ${!isMember && !player.archived ? archiveButton : ""}</div>
     ${player.archived ? '<div class="meta">보관 중 · 선수 등록에서 이름과 메모를 확인한 뒤 복구할 수 있습니다.</div>' : `<details><summary class="meta">${name} 선수 관리</summary>
       <div class="player-controls">
       ${isMember ? `<form class="player-role-form" data-action="club-role" data-id="${escapeHtml(player.id)}">
         <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
         <button>직책 저장</button>
       </form>` : ""}
-      <div class="player-actions">
+      <div class="${isMember ? "player-actions" : "row"}">
         <button type="button" class="secondary" data-click="change-player-kind" data-id="${escapeHtml(player.id)}">${isMember ? "게스트로 전환" : "클럽원으로 전환"}</button>
-        <button type="button" class="secondary player-archive" data-click="archive-player" data-id="${escapeHtml(player.id)}">선수 보관</button>
+        ${isMember ? archiveButton : ""}
       </div></div></details>`}
     </li>`;
 }
@@ -880,11 +886,13 @@ function adminView() {
 }
 
 function render() {
-  const playersOpen = root.querySelector("#registered-players")?.open;
+  const playerGroups = new Map([...root.querySelectorAll("[data-player-group]")].map(group => [group.id, group.open]));
   const ratingsOpen = root.querySelector("#ratings-panel")?.open;
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
-  if (playersOpen && session) root.querySelector("#registered-players").open = true;
+  for (const group of root.querySelectorAll("[data-player-group]")) {
+    if (playerGroups.has(group.id)) group.open = playerGroups.get(group.id);
+  }
   if (ratingsOpen && session) root.querySelector("#ratings-panel").open = true;
 }
 

@@ -419,6 +419,14 @@ button:disabled { opacity: .55; cursor: wait; }
 .court-move { margin-top: 10px; color: var(--muted); font-size: .88rem; }
 .list { padding: 0; margin: 0; list-style: none; }
 .list li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.player-groups { display: grid; gap: 8px; }
+.player-group { padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; }
+.player-group > summary { padding-block: 10px; }
+.player-group[open] > summary { margin-bottom: 0; }
+.player-group .list li:last-child { border-bottom: 0; }
+.player-list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.player-list-identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px; min-width: 0; overflow-wrap: anywhere; }
+.player-list-row > .player-archive { flex: none; padding-inline: 9px; color: var(--muted); font-size: .84rem; }
 .player-controls { display: grid; gap: 10px; margin-bottom: 5px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-muted); }
 .player-role-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .player-role-form input { min-width: 0; }
