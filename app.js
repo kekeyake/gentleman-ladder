@@ -395,8 +395,7 @@ function matchList(meeting, editable) {
     rounds.get(match.round).push(match);
   }
   if (!rounds.has(selectedRound)) selectedRound = null;
-  const visibleCount = selectedRound === null ? matches.length : rounds.get(selectedRound).length;
-  return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2><span class="meta" data-round-count aria-live="polite">${visibleCount}경기</span></div>
+  return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2></div>
     ${rounds.size ? `<div class="round-filters" role="group" aria-label="대진 순서">
       ${[null, ...rounds.keys()].map(round => `<button type="button" class="secondary" data-match-round="${round ?? ""}"
         aria-controls="match-rounds" aria-pressed="${selectedRound === round}">${round === null ? "전체" : `${round}순서`}</button>`).join("")}
@@ -1202,12 +1201,9 @@ root.addEventListener("click", event => {
     for (const button of list.querySelectorAll("[data-match-round]")) {
       button.setAttribute("aria-pressed", String(button === roundButton));
     }
-    let visibleCount = 0;
     for (const group of list.querySelectorAll("[data-round-group]")) {
       group.hidden = selectedRound !== null && Number(group.dataset.roundGroup) !== selectedRound;
-      if (!group.hidden) visibleCount += group.querySelectorAll(".match").length;
     }
-    list.querySelector("[data-round-count]").textContent = `${visibleCount}경기`;
     return;
   }
   const guestButton = event.target.closest("[data-rating-guests]");
