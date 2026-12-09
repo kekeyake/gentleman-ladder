@@ -31,6 +31,7 @@ let profileScrollTop = 0;
 const recentProfileMatches = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
+let registrationReview;
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -76,9 +77,15 @@ function nextRound(meetingId) {
   return byMeeting(meetingId).reduce((highest, match) => Math.max(highest, match.round), 0) + 1;
 }
 
+function schedulingRoster(meeting) {
+  const archived = new Set(data.players.filter(player => player.archived).map(player => player.id));
+  const blocked = new Set([...archived, ...fixedPairs(meeting.fixed_pairs).filter(pair => pair.some(id => archived.has(id))).flat()]);
+  return meeting.roster.filter(id => !blocked.has(id));
+}
+
 function scheduleSnapshot(meeting) {
   return JSON.stringify([
-    meeting.roster, meeting.courts, meeting.fixed_pairs ?? [], meeting.shared, meeting.closed,
+    meeting.roster, schedulingRoster(meeting), meeting.courts, meeting.fixed_pairs ?? [], meeting.shared, meeting.closed,
     byMeeting(meeting.id).map(match => [
       match.id, match.round, match.court, ...matchPositions.map(([key]) => match[key])
     ])
@@ -91,10 +98,12 @@ function generateSchedule(meeting, rounds, mode) {
     throw new Error("등록할 수 있는 순서 수를 확인하세요.");
   }
 
-  const pairs = fixedPairs(meeting.fixed_pairs);
+  const roster = schedulingRoster(meeting);
+  if (roster.length < 4) throw new Error("새 대진에 배정할 수 있는 선수가 4명 이상 필요합니다.");
+  const pairs = fixedPairs(meeting.fixed_pairs).filter(pair => pair.every(id => roster.includes(id)));
   const paired = new Set(pairs.flat());
-  const singles = meeting.roster.filter(id => !paired.has(id)).map(id => [id]);
-  const teamCount = 2 * Math.min(meeting.courts.length, Math.floor(meeting.roster.length / 4));
+  const singles = roster.filter(id => !paired.has(id)).map(id => [id]);
+  const teamCount = 2 * Math.min(meeting.courts.length, Math.floor(roster.length / 4));
   const games = new Map();
   const lastRound = new Map();
   const partners = new Map();
@@ -567,6 +576,8 @@ function playerPanel() {
   for (const player of data.players) {
     if (player.club_role) roles.add(player.club_role);
   }
+  const active = data.players.filter(player => !player.archived);
+  const archived = data.players.filter(player => player.archived);
   return `<section class="panel" id="player-registration"><h2>선수 등록</h2>
     <datalist id="club-roles">${[...roles].map(role => `<option value="${escapeHtml(role)}"></option>`).join("")}</datalist>
     <form data-action="player" class="stack">
@@ -575,9 +586,38 @@ function playerPanel() {
       <div data-club-role><label class="field">직책<input name="club_role" list="club-roles" maxlength="30" placeholder="비워두면 클럽원"></label></div>
       <label class="field">관리자 메모<input name="note" maxlength="200"></label></div>
       <button>선수 등록</button></form>
-    <details id="registered-players" class="stack"><summary>등록 선수 ${data.players.length}명</summary>
-      <ul class="list">${data.players.map(playerListItem).join("") || "<li>등록된 선수가 없습니다.</li>"}</ul></details>
+    ${registrationReview ? playerRegistrationReview(registrationReview) : ""}
+    <details id="registered-players" class="stack"><summary>등록 선수 ${active.length}명</summary>
+      <ul class="list">${active.map(playerListItem).join("") || "<li>등록된 선수가 없습니다.</li>"}</ul></details>
+    ${archived.length ? `<details><summary>보관된 선수 ${archived.length}명</summary>
+      <ul class="list">${archived.map(playerListItem).join("")}</ul></details>` : ""}
   </section>`;
+}
+
+function playerRegistrationReview({player, candidates}) {
+  const kind = player.kind === "member" ? "클럽원" : "게스트";
+  return `<section class="position-form stack" id="player-registration-review" aria-labelledby="player-registration-review-title">
+    <h3 id="player-registration-review-title" tabindex="-1">같은 이름의 선수 확인</h3>
+    <p class="meta">${escapeHtml(player.nickname)} · 등록 구분 ${kind} · 입력한 메모 ${escapeHtml(player.note || "없음")}</p>
+    <ul class="list">${candidates.map(candidate => `<li><form class="stack" data-action="reuse-player" data-id="${escapeHtml(candidate.id)}">
+      <strong>${escapeHtml(candidate.nickname)}</strong> <span class="badge">${candidate.kind === "member" ? "클럽원" : "게스트"} · ${candidate.archived ? "보관 중" : "등록 중"}</span>
+      <div class="meta">기존 관리자 메모 · ${escapeHtml(candidate.note || "없음")}</div>
+      <button class="secondary">같은 사람 · 기존 기록 사용</button>
+    </form></li>`).join("")}</ul>
+    <form class="stack" data-action="distinct-player">
+      <label class="field">다른 사람인 경우 사용할 표시 이름<input name="display_name" maxlength="30" required></label>
+      <div class="row"><button class="secondary">다른 사람으로 새로 등록</button>
+        <button type="button" class="secondary" data-click="cancel-player-review">취소</button></div>
+    </form>
+  </section>`;
+}
+
+function samePlayerName(first, second) {
+  return first?.trim().toLowerCase() === second.trim().toLowerCase();
+}
+
+function playerStatusFilter(player) {
+  return `&archived=eq.${Boolean(player.archived)}&kind=eq.${player.kind}`;
 }
 
 function playerListItem(player) {
@@ -587,11 +627,16 @@ function playerListItem(player) {
   const name = escapeHtml(player.nickname);
   return `<li>
     <div class="row"><strong>${name}</strong> <span class="${badgeClass}">${escapeHtml(badge)}</span> <span class="meta">${escapeHtml(player.note)}</span></div>
-    ${isMember ? `<details><summary class="meta">${name} 직책 수정</summary>
-      <form class="stack" data-action="club-role" data-id="${escapeHtml(player.id)}">
+    ${player.archived ? '<div class="meta">보관 중 · 선수 등록에서 이름과 메모를 확인한 뒤 복구할 수 있습니다.</div>' : `<details><summary class="meta">${name} 선수 관리</summary>
+      <div class="player-controls">
+      ${isMember ? `<form class="player-role-form" data-action="club-role" data-id="${escapeHtml(player.id)}">
         <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
-        <button class="secondary">직책 저장</button>
-      </form></details>` : ""}
+        <button>직책 저장</button>
+      </form>` : ""}
+      <div class="player-actions">
+        <button type="button" class="secondary" data-click="change-player-kind" data-id="${escapeHtml(player.id)}">${isMember ? "게스트로 전환" : "클럽원으로 전환"}</button>
+        <button type="button" class="secondary player-archive" data-click="archive-player" data-id="${escapeHtml(player.id)}">선수 보관</button>
+      </div></div></details>`}
     </li>`;
 }
 
@@ -633,13 +678,14 @@ function playerField(label, key, roster, selectedPlayer) {
 }
 
 function rosterPanel(meeting) {
-  const players = [...data.players].sort((a, b) => a.nickname.localeCompare(b.nickname, "ko"));
+  const players = data.players.filter(player => !player.archived || meeting.roster.includes(player.id))
+    .sort((a, b) => a.nickname.localeCompare(b.nickname, "ko"));
   const members = players.filter(p => p.kind === "member");
   const guests = players.filter(isGuest);
   const attendingGuests = guests.filter(p => meeting.roster.includes(p.id)).length;
   const playerCheckbox = p => `<label class="chip">
     <input type="checkbox" name="player" value="${escapeHtml(p.id)}" ${meeting.roster.includes(p.id) ? "checked" : ""} ${meeting.closed ? "disabled" : ""}>
-    ${escapeHtml(p.nickname)}</label>`;
+    ${escapeHtml(p.nickname)}${p.archived ? " · 보관" : ""}</label>`;
   return `<section class="panel"><h2>참가 명단 ${meeting.roster.length}명</h2>
     <form class="stack" data-action="roster" data-id="${meeting.id}">
       <div><strong>클럽원</strong>
@@ -654,7 +700,7 @@ function rosterPanel(meeting) {
 function fixedPairPanel(meeting) {
   if (meeting.closed || meeting.roster.length < 2) return "";
   const paired = meeting.fixed_pairs ?? [];
-  const available = meeting.roster.filter(id => !paired.includes(id));
+  const available = schedulingRoster(meeting).filter(id => !paired.includes(id));
   return `<section class="panel stack"><h2>고정 페어</h2>
     <p class="muted">두 선수는 같은 팀으로 출전하며, 새 자동 대진에 지정한 리턴 자리가 반영됩니다.</p>
     ${paired.length ? `<ul class="list">${fixedPairs(paired).map(([first, second]) => `<li>
@@ -678,7 +724,8 @@ function matchForm(meeting, match) {
     b1: match.b_deuce ?? match.b1,
     b2: match.b_deuce === match.b2 ? match.b1 : match.b2,
   };
-  const pairOptions = fixedPairs(meeting.fixed_pairs).map(([first, second]) =>
+  const roster = [...new Set([...schedulingRoster(meeting), ...Object.values(assigned ?? {})])];
+  const pairOptions = fixedPairs(meeting.fixed_pairs).filter(pair => pair.every(id => roster.includes(id))).map(([first, second]) =>
     `<option value="${escapeHtml(first)}" data-partner="${escapeHtml(second)}">${fixedPairLabel(first, second)}</option>`
   ).join("");
   return `<form data-action="${match ? "edit-match" : "match"}" class="stack" data-id="${match?.id ?? meeting.id}">
@@ -688,7 +735,7 @@ function matchForm(meeting, match) {
     ${["a", "b"].map(team => `<fieldset class="match-form-team">
       <legend>${team.toUpperCase()}팀</legend>
       <div class="match-form-positions">${matchPositions.filter(([key]) => key.startsWith(team)).map(([key, label]) =>
-        playerField(label, key, meeting.roster, assigned?.[key])).join("")}</div>
+        playerField(label, key, roster, assigned?.[key])).join("")}</div>
       ${pairOptions ? `<label class="field match-form-pair">고정 페어<select data-pair-team="${team}"><option value="">페어 선택</option>${pairOptions}</select></label>` : ""}
     </fieldset>`).join("")}
     <button>${match ? "대진 저장" : "대진 추가"}</button>
@@ -696,7 +743,7 @@ function matchForm(meeting, match) {
 }
 
 function automaticSchedulePanel(meeting) {
-  if (meeting.closed || meeting.roster.length < 4) return "";
+  if (meeting.closed || schedulingRoster(meeting).length < 4) return "";
   const draft = scheduleDraft?.meetingId === meeting.id ? scheduleDraft : null;
   const firstRound = nextRound(meeting.id);
   const maxRounds = 100 - firstRound;
@@ -738,7 +785,7 @@ function automaticSchedulePanel(meeting) {
 
 function addMatchPanel(meeting) {
   if (meeting.closed) return "";
-  if (meeting.roster.length < 4) return '<p class="panel muted">대진을 추가하려면 참가 명단에 4명 이상을 저장하세요.</p>';
+  if (schedulingRoster(meeting).length < 4) return '<p class="panel muted">대진을 추가하려면 배정 가능한 선수가 4명 이상 필요합니다.</p>';
   return `<section class="panel"><h2>대진 추가</h2>${matchForm(meeting)}</section>`;
 }
 
@@ -821,11 +868,12 @@ function adminView() {
     ${ratingPanel()}
     <div class="split">${playerPanel()}${meetingPanel()}</div>
     ${meeting ? `<section class="panel stack">${meetingSelector()}
-      <div class="row">${meetingSchedule(meeting)}</div>
-      <div class="row"><span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
-      <button class="secondary" data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
-      ${meeting.shared ? `<button class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
-      ${meeting.closed ? '<span class="badge">마감됨</span>' : `<button class="secondary" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
+      <div class="row">${meetingSchedule(meeting)}<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
+      ${meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
+      <div class="meeting-actions" role="group" aria-label="모임 관리">
+      <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
+      ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
+      ${meeting.closed ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>${meeting.closed ? "" : meetingEditForm(meeting)}
     </section>${rosterPanel(meeting)}${fixedPairPanel(meeting)}${automaticSchedulePanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}
     <dialog id="player-profile" class="admin-profile" aria-labelledby="player-profile-title"></dialog>`;
@@ -912,6 +960,11 @@ function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
   if (!Number.isInteger(round) || round < 1 || round > 99) throw new Error("경기 순서를 1부터 99 사이로 입력하세요.");
   if (!meeting.courts.includes(court)) throw new Error(`모임에 등록되지 않은 코트입니다 (${court}).`);
   if (!ids.every(player => meeting.roster.includes(player))) throw new Error("모임 참가 명단에 있는 선수만 선택하세요.");
+  const eligible = schedulingRoster(meeting);
+  const assignedPlayers = match ? matchPositions.map(([key]) => match[key]) : [];
+  if (ids.some(player => !eligible.includes(player) && !assignedPlayers.includes(player))) {
+    throw new Error("보관된 선수와 해당 고정 페어는 새로 배정할 수 없습니다. 필요한 경우 선수 기록을 복구하거나 고정 페어를 해제하세요.");
+  }
   const sameRound = scheduled.filter(other => other.round === round && (!match || other.id !== match.id));
   if (sameRound.some(other => other.court === court)) {
     throw new Error(`${court} ${round}순서에 이미 대진이 있습니다. 실제 경기 순서와 코트를 확인하세요.`);
@@ -928,7 +981,7 @@ function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
 
 function importSchedule(meeting, input) {
   const body = input.trim().replace(/^```(?:tsv|text)?[ \t]*\r?\n/i, "").replace(/\r?\n[ \t]*```$/, "");
-  const playerIds = new Map(meeting.roster.map(id => [nickname(id), id]));
+  const playerIds = new Map(schedulingRoster(meeting).map(id => [nickname(id), id]));
   const pairs = fixedPairs(meeting.fixed_pairs);
   const scheduled = [...byMeeting(meeting.id)];
   const imported = [];
@@ -967,7 +1020,8 @@ function schedulePrompt(meeting, rounds = 4) {
   const existing = byMeeting(meeting.id).sort(sortMatches).map(match =>
     [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), match.mode === "ladder" ? "래더" : "일반"].join("\t")
   );
-  const pairs = fixedPairs(meeting.fixed_pairs).map(([deuce, ad]) =>
+  const roster = schedulingRoster(meeting);
+  const pairs = fixedPairs(meeting.fixed_pairs).filter(pair => pair.every(id => roster.includes(id))).map(([deuce, ad]) =>
     `${nickname(deuce)} (${returnSides.deuce}) + ${nickname(ad)} (${returnSides.ad})`);
   const firstRound = nextRound(meeting.id);
   const request = firstRound <= 99
@@ -975,7 +1029,7 @@ function schedulePrompt(meeting, rounds = 4) {
     : "1~99순서 중 아직 비어 있는 코트에 래더 경기 추가";
   return [
     "아래 자료로 테니스 복식 대진을 짜줘.",
-    `참가자 닉네임: ${JSON.stringify(meeting.roster.map(nickname))}`,
+    `참가자 닉네임: ${JSON.stringify(roster.map(nickname))}`,
     `사용 가능한 코트: ${JSON.stringify(meeting.courts)}`,
     `고정 페어: ${pairs.join(", ") || "없음"}`,
     `기본 요청: ${request}. 별도 요청을 추가하면 그 요청을 따라줘.`,
@@ -1175,7 +1229,34 @@ root.addEventListener("submit", event => {
       const player = { nickname: text("nickname"), kind, note: text("note") };
       const role = kind === "member" ? clubRole() : null;
       if (role) player.club_role = role;
+      const players = await adminRecords("players", "nickname.asc");
+      const candidates = players.filter(existing => samePlayerName(existing.nickname, player.nickname) ||
+        samePlayerName(existing.identity_name, player.nickname));
+      if (candidates.length) {
+        registrationReview = {player, candidates};
+        render();
+        root.querySelector("#player-registration-review-title")?.focus();
+        return;
+      }
       await post("players", player);
+      registrationReview = undefined;
+      message("선수를 등록했습니다.");
+    }
+    if (action === "reuse-player" || action === "distinct-player") {
+      if (!registrationReview) throw new Error("선수 등록에서 이름을 다시 확인하세요.");
+      const {player, candidates} = registrationReview;
+      if (action === "reuse-player") {
+        const existing = candidates.find(item => item.id === id);
+        if (!existing) throw new Error("확인할 선수 기록이 없습니다.");
+        const club_role = player.kind === "member"
+          ? player.club_role ?? existing.club_role ?? null : null;
+        await update("players", id, {archived: false, kind: player.kind, club_role}, playerStatusFilter(existing));
+      } else {
+        const nickname = text("display_name");
+        if (!nickname || samePlayerName(nickname, player.nickname)) throw new Error("다른 사람은 구분할 수 있는 표시 이름을 입력하세요.");
+        await post("players", {...player, nickname, identity_name: player.nickname});
+      }
+      registrationReview = undefined;
     }
     if (action === "club-role") {
       await update("players", id, { club_role: clubRole() });
@@ -1183,7 +1264,7 @@ root.addEventListener("submit", event => {
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
         meeting_date: text("date"), venue: text("venue"), ...schedulePayload(form),
-        roster: data.players.filter(player => player.kind === "member").map(player => player.id)
+        roster: data.players.filter(player => player.kind === "member" && !player.archived).map(player => player.id)
       });
       selected = meeting.id;
       selectedRound = null;
@@ -1217,7 +1298,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "draft-schedule", "import-schedule"].includes(action) ? "" : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : "저장했습니다.");
 });
 
 root.addEventListener("click", event => {
@@ -1308,6 +1389,30 @@ root.addEventListener("click", event => {
   if (!button) return;
   const { click, id } = button.dataset;
   const meeting = data.meetings.find(item => item.id === id);
+
+  if (click === "cancel-player-review") {
+    registrationReview = undefined;
+    render();
+    root.querySelector('[data-action="player"] [name="nickname"]')?.focus();
+    return;
+  }
+
+  if (click === "archive-player" || click === "change-player-kind") {
+    const player = data.players.find(item => item.id === id);
+    if (!admin || !player || player.archived) return;
+    const archiving = click === "archive-player";
+    const kind = player.kind === "member" ? "guest" : "member";
+    const label = kind === "member" ? "클럽원" : "게스트";
+    if (!window.confirm(archiving
+      ? `${player.nickname} 선수를 보관할까요? 이미 등록된 대진과 경기 기록은 보존됩니다.`
+      : `${player.nickname} 선수를 ${label}(으)로 전환할까요? 기존 경기 기록을 이어서 사용합니다.`)) return;
+    run(button, async () => {
+      await update("players", id, archiving ? {archived: true} : {kind, club_role: null}, playerStatusFilter(player));
+      registrationReview = undefined;
+      await load();
+    }, archiving ? "선수를 보관했습니다." : `${label}(으)로 전환했습니다.`);
+    return;
+  }
 
   if (click === "refresh-ratings") {
     run(button, load, "경기 기록을 업데이트했습니다.");
