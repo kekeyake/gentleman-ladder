@@ -57,6 +57,20 @@ function fixedPairs(ids = []) {
   return pairs;
 }
 
+function applyFixedPairPositions(match, pairs) {
+  const teamA = pairs.find(pair => pair.includes(match.a1) && pair.includes(match.a2));
+  const teamB = pairs.find(pair => pair.includes(match.b1) && pair.includes(match.b2));
+  if (!teamA && !teamB) return match;
+
+  const [a1, a2] = teamA ?? [match.a1, match.a2];
+  const [b1, b2] = teamB ?? [match.b1, match.b2];
+  return { ...match, a1, a2, b1, b2, a_deuce: a1, b_deuce: b1 };
+}
+
+function fixedPairLabel(deuce, ad) {
+  return `${playerName(deuce)} (${returnSides.deuce}) · ${playerName(ad)} (${returnSides.ad})`;
+}
+
 function nextRound(meetingId) {
   return byMeeting(meetingId).reduce((highest, match) => Math.max(highest, match.round), 0) + 1;
 }
@@ -146,7 +160,7 @@ function generateSchedule(meeting, rounds, mode) {
         sum + count(opponents, key(a1, id)) + count(opponents, key(a2, id)), 0);
       const opponent = teams.reduce((best, team) => meetingsAgainst(team) < meetingsAgainst(best) ? team : best);
       const [b1, b2] = teams.splice(teams.indexOf(opponent), 1)[0];
-      const match = { meeting_id: meeting.id, round, court, mode, a1, a2, b1, b2 };
+      const match = applyFixedPairPositions({ meeting_id: meeting.id, round, court, mode, a1, a2, b1, b2 }, pairs);
       generated.push(match);
       record(match);
     }
@@ -594,15 +608,15 @@ function fixedPairPanel(meeting) {
   const paired = meeting.fixed_pairs ?? [];
   const available = meeting.roster.filter(id => !paired.includes(id));
   return `<section class="panel stack"><h2>고정 페어</h2>
-    <p class="muted">이 모임에서 두 선수는 함께 출전해 같은 팀으로 경기합니다.</p>
+    <p class="muted">두 선수는 같은 팀으로 출전하며, 새 자동 대진에 지정한 리턴 자리가 반영됩니다.</p>
     ${paired.length ? `<ul class="list">${fixedPairs(paired).map(([first, second]) => `<li>
       <form class="row" data-action="remove-pair" data-id="${meeting.id}">
-        <span>${playerName(first)} · ${playerName(second)}</span>
+        <span>${fixedPairLabel(first, second)}</span>
         <input type="hidden" name="first" value="${escapeHtml(first)}">
-        <button class="secondary" aria-label="${playerName(first)} · ${playerName(second)} 고정 해제">해제</button>
+        <button class="secondary" aria-label="${fixedPairLabel(first, second)} 고정 해제">해제</button>
       </form></li>`).join("")}</ul>` : ""}
     ${available.length >= 2 ? `<form class="stack" data-action="add-pair" data-id="${meeting.id}">
-      <div class="grid">${playerField("페어 선수 1", "first", available)}${playerField("페어 선수 2", "second", available)}</div>
+      <div class="match-form-positions">${playerField(returnSides.deuce, "first", available)}${playerField(returnSides.ad, "second", available)}</div>
       <button class="secondary">고정 페어 추가</button>
     </form>` : ""}
   </section>`;
@@ -617,7 +631,7 @@ function matchForm(meeting, match) {
     b2: match.b_deuce === match.b2 ? match.b1 : match.b2,
   };
   const pairOptions = fixedPairs(meeting.fixed_pairs).map(([first, second]) =>
-    `<option value="${escapeHtml(first)}" data-partner="${escapeHtml(second)}">${playerName(first)} · ${playerName(second)}</option>`
+    `<option value="${escapeHtml(first)}" data-partner="${escapeHtml(second)}">${fixedPairLabel(first, second)}</option>`
   ).join("");
   return `<form data-action="${match ? "edit-match" : "match"}" class="stack" data-id="${match?.id ?? meeting.id}">
     <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts, match?.court)}</select></label>
@@ -662,7 +676,10 @@ function automaticSchedulePanel(meeting) {
       <h3>${draft.importText ? "가져온 대진" : "대진 초안"} · ${draft.matches.length}경기</h3>
       <ul class="list">${draft.matches.map(match => `<li>
         <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
-        <div class="match-line"><span>${matchPlayerName(match.a1)} · ${matchPlayerName(match.a2)}</span><span class="score">vs</span><span>${matchPlayerName(match.b1)} · ${matchPlayerName(match.b2)}</span></div>
+        <div class="match-line">${["a", "b"].map(team => `<span>${[match[team + "1"], match[team + "2"]].map(id => {
+          const side = returnSide(match, team, id);
+          return `${matchPlayerName(id)}${side ? ` <small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}`;
+        }).join(" · ")}</span>`).join('<span class="score">vs</span>')}</div>
       </li>`).join("")}</ul>
       <form data-action="save-schedule" data-id="${meeting.id}">
         <button>${meeting.shared ? "대진 저장 및 공개" : "대진 일괄 저장"}</button>
@@ -854,6 +871,7 @@ function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
 function importSchedule(meeting, input) {
   const body = input.trim().replace(/^```(?:tsv|text)?[ \t]*\r?\n/i, "").replace(/\r?\n[ \t]*```$/, "");
   const playerIds = new Map(meeting.roster.map(id => [nickname(id), id]));
+  const pairs = fixedPairs(meeting.fixed_pairs);
   const scheduled = [...byMeeting(meeting.id)];
   const imported = [];
   for (const [index, line] of body.split(/\r?\n/).entries()) {
@@ -875,7 +893,8 @@ function importSchedule(meeting, input) {
         if (!playerIds.has(name)) throw new Error(`참가 명단에 없는 선수입니다 (${name}).`);
         columns.set(key, playerIds.get(name));
       }
-      const match = { meeting_id: meeting.id, ...matchPayload(meeting, null, key => columns.get(key), scheduled) };
+      const payload = matchPayload(meeting, null, key => columns.get(key), scheduled);
+      const match = applyFixedPairPositions({ meeting_id: meeting.id, ...payload }, pairs);
       imported.push(match);
       scheduled.push(match);
     } catch (error) {
@@ -890,7 +909,8 @@ function schedulePrompt(meeting, rounds = 4) {
   const existing = byMeeting(meeting.id).sort(sortMatches).map(match =>
     [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), match.mode === "ladder" ? "래더" : "일반"].join("\t")
   );
-  const pairs = fixedPairs(meeting.fixed_pairs).map(pair => pair.map(nickname).join(" + "));
+  const pairs = fixedPairs(meeting.fixed_pairs).map(([deuce, ad]) =>
+    `${nickname(deuce)} (${returnSides.deuce}) + ${nickname(ad)} (${returnSides.ad})`);
   const firstRound = nextRound(meeting.id);
   const request = firstRound <= 99
     ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, 래더`
@@ -901,7 +921,7 @@ function schedulePrompt(meeting, rounds = 4) {
     `사용 가능한 코트: ${JSON.stringify(meeting.courts)}`,
     `고정 페어: ${pairs.join(", ") || "없음"}`,
     `기본 요청: ${request}. 별도 요청을 추가하면 그 요청을 따라줘.`,
-    "고정 페어는 함께 쉬거나 같은 팀으로 경기하게 해줘. 같은 순서에 선수나 코트를 중복 배정하지 말고, 가능한 한 출전 횟수와 대기 시간을 고르게 해줘.",
+    "고정 페어는 함께 쉬거나 같은 팀으로 경기하게 해줘. 각 팀의 1번 열에는 듀스(포), 2번 열에는 애드(백) 선수를 넣어줘. 같은 순서에 선수나 코트를 중복 배정하지 말고, 가능한 한 출전 횟수와 대기 시간을 고르게 해줘.",
     existing.length ? `기존 대진은 유지하고 번호와 배정이 겹치지 않는 추가 경기만 출력해줘.\n${existing.join("\n")}` : "",
     "결과는 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로 사용해줘. 모드는 래더 또는 일반으로 써줘.",
     importHeader
