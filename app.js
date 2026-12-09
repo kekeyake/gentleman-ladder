@@ -27,6 +27,7 @@ let profilePlayer;
 let correctionMatchId;
 let profileFilter = "all";
 let fullProfile = false;
+let profileScrollTop = 0;
 const recentProfileMatches = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
@@ -418,7 +419,7 @@ function publicView() {
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
       ${meetingSchedule(meeting)}</div>
     </section>${matchList(meeting, false)}
-    <dialog id="player-profile" aria-labelledby="player-profile-title"></dialog>`;
+    <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
 
 function showPlayerProfile() {
@@ -437,8 +438,10 @@ function showPlayerProfile() {
   const ratingScope = admin
     ? `전체 래더 복식 · 게스트 ${includeGuests ? "포함" : "제외"}`
     : "공개 래더 복식 · 클럽원 순위";
-  dialog.innerHTML = `<div class="profile-top row"><h2 id="player-profile-title">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
-    <button type="button" class="secondary" data-profile-close>닫기</button></div>
+  dialog.innerHTML = `<div class="profile-top row"><div class="profile-heading">
+    <h2 id="player-profile-title">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
+    ${admin ? "" : '<button type="button" class="secondary profile-header-button" data-profile-ranking>전체 랭킹</button>'}</div>
+    ${admin ? '<button type="button" class="secondary" data-profile-close>닫기</button>' : '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="선수 상세 닫기"><span aria-hidden="true">×</span></button>'}</div>
     <div class="profile-body">
       <section class="player-rating-summary" aria-label="선수 레이팅 요약">
         <dl class="profile-ranking player-rating-metrics">
@@ -478,6 +481,24 @@ function showPlayerProfile() {
       ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만 보기" : "전체 전적 보기"}</button>` : ""}
     </div>`;
   if (!dialog.open) dialog.showModal();
+}
+
+function showPublicRanking(dialog, sort = "rating") {
+  const rankings = rankedRatings(calculateRatings(data), false);
+  if (sort === "wins") rankings.sort((a, b) => b.wins - a.wins);
+  dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
+    <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>
+    <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
+    <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
+    <div class="profile-body">
+      <p class="meta">공개 래더 복식 · 클럽원 순위</p>
+      ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
+      ${rankings.length ? `<div class="rating-segment profile-ranking-sort" role="group" aria-label="랭킹 정렬">
+        ${Object.entries({rating:"레이팅순",wins:"다승순"}).map(([key, label]) =>
+          `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
+      </div>${ratingTable(rankings, profilePlayer)}` : '<p class="muted">표시할 클럽원이 없습니다.</p>'}
+    </div>`;
+  dialog.scrollTop = 0;
 }
 
 function resultBadge(outcome) {
@@ -728,29 +749,39 @@ function ratingPanel() {
         <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
       </div>
     </div>
-    ${ratings.length ? `<div class="rating-table-wrap"><table class="rating-table" role="table">
+    ${ratings.length ? ratingTable(ratings) : `<p class="muted">${data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
+  </details>`;
+}
+
+function ratingTable(ratings, currentPlayer = null) {
+  const sideLabels = { ad: "애드", deuce: "듀스" };
+  return `<p class="meta rating-list-note">주 포지션은 애드와 듀스 각각 래더 승패 5경기부터 표시합니다.</p>
+    <div class="rating-table-wrap"><table class="rating-table" role="table">
       <thead role="rowgroup"><tr role="row">
-        <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드(백)</th><th scope="col" role="columnheader">듀스(포)</th>
+        <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드</th><th scope="col" role="columnheader">듀스</th>
       </tr></thead>
       <tbody role="rowgroup">${ratings.map(player => {
-        const rows = playerHistory(data,player.id,"ladder");
+        const rows = playerHistory(data, player.id, "ladder");
         const position = primaryPosition(rows);
         const sides = sideSummary(rows);
-        return `<tr role="row">
+        const current = player.id === currentPlayer;
+        const name = matchPlayerName(player.id);
+        const placement = `배치 ${Math.min(player.matches, placementMatches)}/${placementMatches}`;
+        return `<tr role="row"${current ? ' class="rating-current" aria-current="true"' : ""}>
           <th scope="row" role="rowheader"><div class="rating-player">
             <span class="rating-rank${player.rank === 1 ? " rating-rank-first" : ""}">${player.rank ? `${player.rank}<small>위</small>` : '<span aria-label="순위 미집계">—</span>'}</span>
-            <span class="rating-player-details"><button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${matchPlayerName(player.id)}</button>
-            ${returnSides[position] ? `<small class="side-tag side-${position}">${returnSides[position]}</small>` : `<small class="meta">${position === "tie" ? "동률" : "집계 중"}</small>`}</span>
+            <span class="rating-player-details">${admin ? `<button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${name}</button>` : `<strong>${name}</strong>`}
+            ${sideLabels[position] ? `<small class="side-tag side-${position}">${sideLabels[position]}</small>` : position === "tie" ? '<small class="meta">동률</small>' : ""}</span>
           </div></th>
-          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">레이팅</span><strong class="rating-value">${player.matches ? Math.round(player.rating).toLocaleString("ko-KR") : "—"}</strong>
-            <small class="meta">배치 ${Math.min(player.matches, placementMatches)}/${placementMatches}</small></td>
-          <td role="cell"><span class="rating-mobile-label" aria-hidden="true">래더 다승</span><strong>${player.wins}승</strong><small class="meta">${player.matches}경기</small></td>
-          ${Object.entries(sides).map(([side,summary]) => `<td role="cell"><span class="rating-mobile-label" aria-hidden="true">${returnSides[side]}</span><span class="side-tag side-${side}">${summary.rate === null ? "—" : `${summary.rate}%`}</span>
-            <small class="meta">${summary.total}경기</small></td>`).join("")}
+          <td role="cell" class="rating-score-cell"><strong class="rating-value">${player.matches ? `${Math.round(player.rating).toLocaleString("ko-KR")}<small class="rating-mobile-only">점</small>` : "—"}</strong>
+            <small class="meta rating-desktop-only">${placement}</small></td>
+          <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span></td>
+          ${Object.entries(sides).map(([side, summary]) => `<td role="cell" class="rating-side-cell rating-side-${side}">
+            <span class="rating-mobile-only" aria-hidden="true">${sideLabels[side]} </span>${summary.total ?
+              `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "승률 미집계" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span>기록 없음</span>'}</td>`).join("")}
         </tr>`;
       }).join("")}</tbody>
-    </table></div>` : `<p class="muted">${data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
-  </details>`;
+    </table></div>`;
 }
 
 function adminView() {
@@ -1192,6 +1223,24 @@ root.addEventListener("click", event => {
     ratingSort = sortButton.dataset.ratingSort;
     render();
     root.querySelector(`[data-rating-sort="${ratingSort}"]`)?.focus();
+    return;
+  }
+  const rankingButton = event.target.closest("[data-profile-ranking], [data-profile-back], [data-profile-ranking-sort]");
+  if (rankingButton) {
+    const dialog = rankingButton.closest("#player-profile");
+    if (rankingButton.hasAttribute("data-profile-back")) {
+      showPlayerProfile();
+      dialog.querySelector("[data-profile-ranking]").focus({preventScroll:true});
+      dialog.scrollTop = profileScrollTop;
+    } else if (rankingButton.hasAttribute("data-profile-ranking")) {
+      profileScrollTop = dialog.scrollTop;
+      showPublicRanking(dialog);
+      dialog.querySelector("#player-profile-title").focus({preventScroll:true});
+    } else {
+      const sort = rankingButton.dataset.profileRankingSort;
+      showPublicRanking(dialog, sort);
+      dialog.querySelector(`[data-profile-ranking-sort="${sort}"]`)?.focus({preventScroll:true});
+    }
     return;
   }
   const profileButton = event.target.closest("[data-player-profile], [data-profile-close], [data-profile-filter], [data-profile-full], [data-profile-jump]");
