@@ -411,12 +411,40 @@ function meetingSchedule(meeting) {
     <span class="meta">${escapeHtml(meeting.courts.join(" · "))}</span>`;
 }
 
+function meetingRoster(meeting) {
+  const matches = byMeeting(meeting.id).sort(sortMatches);
+  const ids = meeting.roster ?? matches.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2]);
+  const players = [...new Set(ids)].sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"));
+  const ratings = new Map(calculateRatings(data).map(player => [player.id, player]));
+  return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
+    ${players.length ? `<ul class="meeting-roster-list">${players.map(id => {
+      const games = matches.flatMap(match => {
+        const team = [[match.a1, match.a2], [match.b1, match.b2]].find(pair => pair.includes(id));
+        return team ? [{match, partner: team.find(player => player !== id)}] : [];
+      });
+      const rating = ratings.get(id);
+      const ratingText = rating?.matches ? Math.round(rating.rating).toLocaleString("ko-KR") + "점" : "미산정";
+      const side = primaryPosition(playerHistory(data, id, "ladder"));
+      const mainPosition = returnSides[side] ?? (side === "tie" ? "동률" : "미정");
+      return `<li><details><summary>
+        <span class="roster-player-name">${matchPlayerName(id)}</span>
+        <span class="roster-player-count">${games.length}경기</span>
+        <span class="meta roster-player-stats">레이팅 ${ratingText} · 주포지션 ${mainPosition}</span>
+        <span class="roster-chevron" aria-hidden="true">›</span>
+      </summary>${games.length ? `<ul class="roster-games">${games.map(({match, partner}) => `<li>
+        <strong>${escapeHtml(match.round)}순서 · ${escapeHtml(match.court)}</strong><span>페어 ${matchPlayerName(partner)}</span>
+      </li>`).join("")}</ul>` : '<p class="meta roster-games-empty">배정된 경기가 없습니다.</p>'}</details></li>`;
+    }).join("")}</ul>` : '<p class="meta">표시할 참가자가 없습니다.</p>'}
+  </details>`;
+}
+
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
   return `<section class="panel stack">${meetingSelector()}
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
       ${meetingSchedule(meeting)}</div>
+    ${meetingRoster(meeting)}
     </section>${matchList(meeting, false)}
     <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
