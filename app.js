@@ -755,7 +755,7 @@ function ratingPanel() {
 
 function ratingTable(ratings, currentPlayer = null) {
   const sideLabels = { ad: "애드", deuce: "듀스" };
-  return `<p class="meta rating-list-note">주 포지션은 애드와 듀스 각각 래더 승패 5경기부터 표시합니다.</p>
+  return `<p class="meta rating-list-note">승률은 무승부를 제외하고 계산합니다. 주 포지션은 애드와 듀스 각각 래더 승패 5경기부터 표시합니다.</p>
     <div class="rating-table-wrap"><table class="rating-table" role="table">
       <thead role="rowgroup"><tr role="row">
         <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드</th><th scope="col" role="columnheader">듀스</th>
@@ -778,7 +778,7 @@ function ratingTable(ratings, currentPlayer = null) {
           <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span></td>
           ${Object.entries(sides).map(([side, summary]) => `<td role="cell" class="rating-side-cell rating-side-${side}">
             <span class="rating-mobile-only" aria-hidden="true">${sideLabels[side]} </span>${summary.total ?
-              `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "승률 미집계" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span>기록 없음</span>'}</td>`).join("")}
+              `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "무승부만" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span>기록 없음</span>'}</td>`).join("")}
         </tr>`;
       }).join("")}</tbody>
     </table></div>`;
