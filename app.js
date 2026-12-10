@@ -32,6 +32,9 @@ const recentProfileMatches = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
 let registrationReview;
+let balls = null;
+const cansPerBox = 36;
+const lowBallStock = 6;
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -287,12 +290,141 @@ async function load() {
   } else {
     data = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false });
   }
+  balls = await loadBalls();
   if (!data.meetings.some(meeting => meeting.id === selected)) {
     selected = data.meetings[0]?.id ?? null;
     selectedRound = null;
     if (!admin && params.has("meeting")) message("이 모임은 아직 공유되지 않았거나 링크가 변경되었습니다.");
   }
   render();
+}
+
+async function loadBalls() {
+  try {
+    if (admin) return { purchases: await adminRecords("ball_purchases", "purchased_on.desc,created_at.desc") };
+    return await api("/rest/v1/rpc/ladder_public_ball_status", { method: "POST", body: {}, auth: false });
+  } catch {
+    return null;
+  }
+}
+
+function meetingBallUsage(meeting) {
+  return meeting.ball_usage ?? balls?.usage?.[meeting.id] ?? {};
+}
+
+function courtBallCount(meeting, court) {
+  const count = Number(meetingBallUsage(meeting)[court]);
+  return Number.isInteger(count) && count >= 0 ? count : 1;
+}
+
+function meetingBallTotal(meeting) {
+  if (meeting.cancellation_reason) return 0;
+  return meeting.courts.reduce((sum, court) => sum + courtBallCount(meeting, court), 0);
+}
+
+function ballStock() {
+  if (!balls) return null;
+  if (!admin) return { purchased: balls.purchased_cans ?? 0, used: balls.used_cans ?? 0, startDate: balls.start_date };
+  const purchases = balls.purchases;
+  if (!purchases.length) return { purchased: 0, used: 0, startDate: null };
+  const startDate = purchases.reduce((min, item) => item.purchased_on < min ? item.purchased_on : min, purchases[0].purchased_on);
+  const used = data.meetings
+    .filter(meeting => meeting.meeting_date >= startDate && meeting.meeting_date <= today())
+    .reduce((sum, meeting) => sum + meetingBallTotal(meeting), 0);
+  return { purchased: purchases.reduce((sum, item) => sum + entryCans(item), 0), used, startDate };
+}
+
+function ballPips(count) {
+  const shown = Math.min(count, 6);
+  return `<span class="ball-pips" aria-hidden="true">${'<i></i>'.repeat(shown)}${count > shown ? `<b>+${count - shown}</b>` : ""}</span>`;
+}
+
+function ballUsagePanel(meeting, editable) {
+  if (!balls || meeting.cancellation_reason) return "";
+  const stock = ballStock();
+  const remaining = stock.purchased - stock.used;
+  const open = !meeting.closed;
+  const rows = meeting.courts.map(court => {
+    const count = courtBallCount(meeting, court);
+    const name = escapeHtml(court);
+    const controls = !open ? "" : editable
+      ? `<span class="ball-stepper" role="group" aria-label="${name} 캔볼 수량">
+          <button type="button" class="secondary" data-click="ball-adjust" data-id="${meeting.id}" data-court="${name}" data-delta="-1"${count === 0 ? " disabled" : ""} aria-label="${name} 캔볼 1캔 빼기">−</button>
+          <button type="button" class="secondary" data-click="ball-adjust" data-id="${meeting.id}" data-court="${name}" data-delta="1" aria-label="${name} 캔볼 1캔 추가">+</button>
+        </span>`
+      : `<button type="button" class="secondary ball-add" data-click="ball-add" data-id="${meeting.id}" data-court="${name}">새 공 1캔 추가</button>`;
+    return `<li class="ball-row"><strong>${name}</strong>${ballPips(count)}<span class="ball-count">${count}캔</span>${controls}</li>`;
+  }).join("");
+  const stockText = stock.startDate ? `남은 재고 ${remaining}캔` : "구매 기록이 아직 없습니다";
+  const guide = !open
+    ? '<p class="meta">마감된 모임이라 사용량이 확정되었습니다.</p>'
+    : editable
+      ? '<p class="meta">코트마다 1캔이 기본으로 잡힙니다. 회원이 추가한 캔이 맞는지 확인한 뒤 모임을 마감하세요.</p>'
+      : '<p class="meta">코트마다 1캔이 기본으로 잡혀 있습니다. 공이 넘어가 새 캔을 땄을 때만 눌러 주세요.</p>';
+  return `<details class="ball-usage"${editable && open ? " open" : ""}><summary>캔볼 ${meetingBallTotal(meeting)}캔 사용<span class="ball-stock-note${stock.startDate && remaining <= lowBallStock ? " low" : ""}">${stockText}</span></summary>
+    <ul class="ball-rows">${rows}</ul>${guide}</details>`;
+}
+
+function entryCans(entry) {
+  return (entry.boxes ?? 0) * cansPerBox + (entry.cans ?? 0);
+}
+
+function entryAmount(entry) {
+  return entry.boxes ? `${entry.boxes}박스(${entry.boxes * cansPerBox}캔)` : `낱개 ${entry.cans}캔`;
+}
+
+function stampText(value) {
+  if (!value) return "";
+  return new Date(value).toLocaleString("ko-KR", {
+    timeZone: "Asia/Seoul", year: "2-digit", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+}
+
+function ballEntryFields(entry = {}) {
+  const unit = entry.cans ? "cans" : "boxes";
+  const count = entry.cans ?? entry.boxes ?? 1;
+  return `<label class="field">날짜<input type="date" name="purchased_on" value="${escapeHtml(entry.purchased_on ?? today())}" required></label>
+    <label class="field">구분<select name="unit">
+      <option value="boxes"${unit === "boxes" ? " selected" : ""}>박스 구매</option>
+      <option value="cans"${unit === "cans" ? " selected" : ""}>낱개 캔</option>
+    </select></label>
+    <label class="field">수량<input type="number" name="count" min="1" max="500" value="${count}" inputmode="numeric" required></label>
+    <label class="field ball-entry-note">메모<input name="note" maxlength="100" value="${escapeHtml(entry.note ?? "")}" placeholder="예: 기존 재고, 대회 남은 공"></label>`;
+}
+
+function ballEntryRow(entry) {
+  const id = escapeHtml(entry.id);
+  const label = `${escapeHtml(entry.purchased_on)} ${entryAmount(entry)}`;
+  const stamps = `작성 ${stampText(entry.created_at)}${entry.updated_at ? ` · 수정 ${stampText(entry.updated_at)}` : ""}`;
+  return `<li class="ball-entry"><div class="ball-entry-main">
+      <span class="ball-entry-date">${escapeHtml(entry.purchased_on)}</span>
+      <strong>${entryAmount(entry)}</strong>
+      ${entry.note ? `<span class="ball-entry-memo">${escapeHtml(entry.note)}</span>` : ""}
+      <span class="meta ball-entry-stamp">${stamps}</span></div>
+    <details class="ball-entry-edit"><summary aria-label="${label} 기록 수정">수정</summary>
+      <form class="ball-entry-form" data-action="ball-entry-edit" data-id="${id}">${ballEntryFields(entry)}
+        <div class="ball-entry-buttons"><button>수정 저장</button>
+        <button type="button" class="secondary ball-entry-delete" data-click="delete-ball-purchase" data-id="${id}" aria-label="${label} 기록 삭제">삭제</button></div>
+      </form></details></li>`;
+}
+
+function ballStockPanel() {
+  if (!balls) return `<section class="panel" id="ball-stock"><h2>캔볼 재고</h2>
+    <p class="meta">Supabase에서 ball-stock.sql을 실행하면 캔볼 재고를 관리할 수 있습니다.</p></section>`;
+  const stock = ballStock();
+  const remaining = stock.purchased - stock.used;
+  const low = stock.startDate && remaining <= lowBallStock;
+  const summary = stock.startDate
+    ? `<p class="ball-stock-total${low ? " low" : ""}"><strong>${remaining}캔</strong> 남음</p>
+      <p class="meta">${stock.startDate}부터 입고 ${stock.purchased}캔, 사용 ${stock.used}캔. 오늘까지 열린 모임만 사용량에 넣습니다.</p>
+      ${low ? '<p class="ball-stock-warning">다음 모임 전에 박스 구매가 필요합니다.</p>' : ""}`
+    : '<p class="meta">첫 재고 기록일부터 모임별 사용량을 빼서 재고를 계산합니다. 이미 있는 공은 낱개 캔으로 기록하세요.</p>';
+  const list = balls.purchases.length ? `<details class="ball-purchases"><summary>재고 기록 ${balls.purchases.length}건</summary>
+    <ul class="list ball-entries">${balls.purchases.map(ballEntryRow).join("")}</ul></details>` : "";
+  return `<section class="panel stack" id="ball-stock"><h2>캔볼 재고</h2>${summary}
+    <form class="ball-entry-form" data-action="ball-purchase">${ballEntryFields()}
+      <div class="ball-entry-buttons"><button>기록 추가</button></div>
+    </form>${list}</section>`;
 }
 
 function meetingLabel(meeting) {
@@ -457,6 +589,7 @@ function publicView() {
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
       ${meetingSchedule(meeting)}</div>
     ${meetingRoster(meeting)}
+    ${ballUsagePanel(meeting, false)}
     </section>${matchList(meeting, false)}
     <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
@@ -638,15 +771,13 @@ function playerListItem(player) {
       ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}</div>`;
   if (player.archived) return `<li><div class="player-list-row">${identity}</div>
     <p class="meta player-list-note">같은 닉네임으로 다시 등록하면 복구할 수 있습니다.</p></li>`;
-  if (!isMember) return `<li><div class="player-list-row">${identity}
-    <div class="player-list-actions">${kindButton}${archiveButton}</div></div></li>`;
   return `<li><details class="player-manage"><summary><span class="player-list-row">${identity}
       <span class="player-manage-label" aria-label="${name} 관리">관리</span></span></summary>
     <div class="player-controls">
-      <form class="player-role-form" data-action="club-role" data-id="${id}">
+      ${isMember ? `<form class="player-role-form" data-action="club-role" data-id="${id}">
         <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
         <button>직책 저장</button>
-      </form>
+      </form>` : ""}
       <form class="player-role-form" data-action="player-note" data-id="${id}">
         <label class="field">관리자 메모<input name="note" maxlength="200" value="${escapeHtml(player.note ?? "")}" placeholder="비우고 저장하면 삭제"></label>
         <button>메모 저장</button>
@@ -908,6 +1039,7 @@ function adminView() {
   return `<div class="toolbar admin-toolbar"><button class="secondary" data-click="logout">로그아웃</button></div>
     ${ratingPanel()}
     <div class="split">${playerPanel()}${meetingPanel()}</div>
+    ${ballStockPanel()}
     ${meeting ? `<section class="panel stack">${meetingSelector()}
       <div class="row">${meetingSchedule(meeting)}<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
       ${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
@@ -918,6 +1050,7 @@ function adminView() {
       ${meeting.closed ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>${meeting.closed ? "" : meetingEditForm(meeting)}
       ${meetingManagement(meeting)}
+      ${ballUsagePanel(meeting, true)}
     </section>${canceled ? "" : rosterPanel(meeting) + fixedPairPanel(meeting) + automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)}` : ""}
     <dialog id="player-profile" class="admin-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
@@ -1325,6 +1458,20 @@ root.addEventListener("submit", event => {
     if (action === "club-role") {
       await update("players", id, { club_role: clubRole() });
     }
+    if (action === "ball-purchase" || action === "ball-entry-edit") {
+      const count = Number(text("count"));
+      const unit = text("unit") === "cans" ? "cans" : "boxes";
+      if (unit === "boxes" && (!Number.isInteger(count) || count < 1 || count > 20)) throw new Error("박스는 1에서 20 사이로 입력하세요.");
+      if (unit === "cans" && (!Number.isInteger(count) || count < 1 || count > 500)) throw new Error("낱개 캔은 1에서 500 사이로 입력하세요.");
+      const entry = {
+        purchased_on: text("purchased_on"),
+        boxes: unit === "boxes" ? count : null,
+        cans: unit === "cans" ? count : null,
+        note: text("note")
+      };
+      if (action === "ball-purchase") await post("ball_purchases", entry);
+      else await update("ball_purchases", id, entry);
+    }
     if (action === "player-note") {
       await update("players", id, { note: text("note") });
     }
@@ -1365,7 +1512,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : "저장했습니다.");
 });
 
 root.addEventListener("click", event => {
@@ -1457,6 +1604,37 @@ root.addEventListener("click", event => {
   const { click, id } = button.dataset;
   const meeting = data.meetings.find(item => item.id === id);
 
+  if (click === "ball-add") {
+    const court = button.dataset.court;
+    if (!meeting || !window.confirm(`${court}에 새 공 1캔을 추가할까요?`)) return;
+    run(button, async () => {
+      await api("/rest/v1/rpc/ladder_add_public_ball", { method: "POST", body: { p_meeting: id, p_court: court }, auth: false });
+      await load();
+    }, `${court}에 1캔을 추가했습니다.`);
+    return;
+  }
+
+  if (click === "ball-adjust") {
+    const court = button.dataset.court;
+    if (!admin || !meeting || meeting.closed) return;
+    const next = Math.max(0, courtBallCount(meeting, court) + Number(button.dataset.delta));
+    run(button, async () => {
+      await update("meetings", id, { ball_usage: { ...meetingBallUsage(meeting), [court]: next } }, "&closed=eq.false");
+      await load();
+    }, `${court} 캔볼을 ${next}캔으로 바꿨습니다.`);
+    return;
+  }
+
+  if (click === "delete-ball-purchase") {
+    const purchase = balls?.purchases.find(item => item.id === id);
+    if (!admin || !purchase || !window.confirm(`${purchase.purchased_on} ${entryAmount(purchase)} 기록을 삭제할까요? 재고에서도 빠집니다.`)) return;
+    run(button, async () => {
+      await rest("ball_purchases", "?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+      await load();
+    }, "재고 기록을 삭제했습니다.");
+    return;
+  }
+
   if (click === "cancel-player-review") {
     registrationReview = undefined;
     render();
@@ -1517,6 +1695,10 @@ root.addEventListener("click", event => {
     if (!meeting || !window.confirm(`${meeting.meeting_date} · ${meeting.venue} 모임을 영구 삭제할까요? 저장된 대진도 함께 삭제되며 복구할 수 없습니다.`)) return;
     run(button, () => manageMeeting(id, "delete"), "모임을 삭제했습니다.");
     return;
+  }
+  if (click === "close" && meeting && balls && byMeeting(id).length && byMeeting(id).every(isScored)) {
+    const detail = meeting.courts.map(court => `${court} ${courtBallCount(meeting, court)}캔`).join(", ");
+    if (!window.confirm(`캔볼 사용량을 ${meetingBallTotal(meeting)}캔(${detail})으로 확정하고 모임을 마감할까요?`)) return;
   }
   if (click === "cancel-match" && !window.confirm("이 대진을 취소할까요?")) return;
   if (click === "clear-score" && !window.confirm("이 스코어를 삭제할까요?")) return;
