@@ -310,15 +310,14 @@ function meetingSelector() {
 function matchCard(match, meeting, editable) {
   const scored = isScored(match);
   const score = scored ? `${match.score_a} : ${match.score_b}` : "vs";
-  const status = scored ? (match.timed ? "시간 종료" : "기록 완료") : "경기 예정";
+  const status = scored ? (match.timed ? "시간 종료" : "") : "경기 예정";
   const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
   const courtNumber = match.court.trim().match(/^([1-8])(?:\s*코트)?$/)?.[1];
   const isCorrectionTarget = editable && match.id === correctionMatchId;
   const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtNumber ?? courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
     <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
-    <span class="meta">${status}</span>
-    ${editable && scored ? `<strong class="score match-result">${score}</strong>` : ""}</span>`;
+    ${status ? `<span class="meta">${status}</span>` : ""}</span>`;
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
     return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
@@ -631,23 +630,25 @@ function playerListItem(player) {
   const badge = isMember ? player.club_role || "클럽원" : "게스트";
   const badgeClass = isMember ? (player.club_role ? "badge role" : "badge") : "badge guest";
   const name = escapeHtml(player.nickname);
-  const archiveButton = `<button type="button" class="secondary player-archive" data-click="archive-player" data-id="${escapeHtml(player.id)}" aria-label="${name} 선수 보관">${isMember ? "선수 보관" : "보관"}</button>`;
-  return `<li>
-    <div class="player-list-row"><div class="player-list-identity"><strong>${name}</strong>
+  const id = escapeHtml(player.id);
+  const archiveButton = `<button type="button" class="secondary player-archive" data-click="archive-player" data-id="${id}" aria-label="${name} 보관">보관</button>`;
+  const kindButton = `<button type="button" class="secondary" data-click="change-player-kind" data-id="${id}" aria-label="${name} ${isMember ? "게스트로 전환" : "클럽원으로 전환"}">${isMember ? "게스트로 전환" : "클럽원 전환"}</button>`;
+  const identity = `<div class="player-list-identity"><strong>${name}</strong>
       ${player.archived || player.club_role ? `<span class="${badgeClass}">${escapeHtml(badge)}</span>` : ""}
-      ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}</div>
-      ${!isMember && !player.archived ? archiveButton : ""}</div>
-    ${player.archived ? '<div class="meta">보관 중 · 선수 등록에서 이름과 메모를 확인한 뒤 복구할 수 있습니다.</div>' : `<details><summary class="meta">${name} 선수 관리</summary>
-      <div class="player-controls">
-      ${isMember ? `<form class="player-role-form" data-action="club-role" data-id="${escapeHtml(player.id)}">
+      ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}</div>`;
+  if (player.archived) return `<li><div class="player-list-row">${identity}</div>
+    <p class="meta player-list-note">같은 닉네임으로 다시 등록하면 복구할 수 있습니다.</p></li>`;
+  if (!isMember) return `<li><div class="player-list-row">${identity}
+    <div class="player-list-actions">${kindButton}${archiveButton}</div></div></li>`;
+  return `<li><details class="player-manage"><summary><span class="player-list-row">${identity}
+      <span class="player-manage-label" aria-label="${name} 관리">관리</span></span></summary>
+    <div class="player-controls">
+      <form class="player-role-form" data-action="club-role" data-id="${id}">
         <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
         <button>직책 저장</button>
-      </form>` : ""}
-      <div class="${isMember ? "player-actions" : "row"}">
-        <button type="button" class="secondary" data-click="change-player-kind" data-id="${escapeHtml(player.id)}">${isMember ? "게스트로 전환" : "클럽원으로 전환"}</button>
-        ${isMember ? archiveButton : ""}
-      </div></div></details>`}
-    </li>`;
+      </form>
+      <div class="player-actions">${kindButton}${archiveButton}</div>
+    </div></details></li>`;
 }
 
 function meetingPanel() {
@@ -726,7 +727,7 @@ function rosterPanel(meeting) {
       <div><strong>클럽원</strong>
         <div class="chips">${members.map(playerCheckbox).join("") || '<span class="muted">등록된 클럽원이 없습니다.</span>'}</div></div>
       ${guests.length ? `<details${attendingGuests ? " open" : ""}>
-        <summary>게스트 ${attendingGuests}명 참가${meeting.closed ? "" : " · 등록 게스트 선택"}</summary>
+        <summary>게스트 ${attendingGuests}명 참가</summary>
         <div class="chips">${guests.map(playerCheckbox).join("")}</div></details>` : ""}
       ${meeting.closed ? "" : '<p class="meta">처음 오는 게스트는 <a href="#player-registration">선수 등록</a>에서 게스트로 추가한 뒤 이 명단에서 선택하세요.</p>'}
       ${meeting.closed ? "" : "<button>명단 저장</button>"}</form></section>`;
@@ -848,7 +849,7 @@ function ratingPanel() {
   return `<details id="ratings-panel" class="panel rating-panel">
     <summary>개인 레이팅</summary>
     <div class="row rating-toolbar">
-      <p class="meta">전체 래더 복식 · 첫 경기부터 반영</p>
+      <p class="meta">래더 복식 기록으로 계산합니다.</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
     <div class="rating-controls">
@@ -864,7 +865,7 @@ function ratingPanel() {
 
 function ratingTable(ratings, currentPlayer = null) {
   const sideLabels = { ad: "애드", deuce: "듀스" };
-  return `<p class="meta rating-list-note">승률은 무승부를 제외하고 계산합니다. 주 포지션은 애드와 듀스 각각 래더 승패 5경기부터 표시합니다.</p>
+  return `<p class="meta rating-list-note">승률은 무승부를 빼고 계산하고, 주 포지션은 애드·듀스 각각 5경기부터 표시합니다.</p>
     <div class="rating-table-wrap"><table class="rating-table" role="table">
       <thead role="rowgroup"><tr role="row">
         <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드</th><th scope="col" role="columnheader">듀스</th>
@@ -887,7 +888,7 @@ function ratingTable(ratings, currentPlayer = null) {
           <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span></td>
           ${Object.entries(sides).map(([side, summary]) => `<td role="cell" class="rating-side-cell rating-side-${side}">
             <span class="rating-mobile-only" aria-hidden="true">${sideLabels[side]} </span>${summary.total ?
-              `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "무승부만" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span>기록 없음</span>'}</td>`).join("")}
+              `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "무승부만" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span class="meta"><span class="rating-desktop-only">—</span><span class="rating-mobile-only">기록 없음</span></span>'}</td>`).join("")}
         </tr>`;
       }).join("")}</tbody>
     </table></div>`;
@@ -900,7 +901,7 @@ function adminView() {
     <button>로그인</button></form></section>`;
   const meeting = data.meetings.find(item => item.id === selected);
   const canceled = Boolean(meeting?.cancellation_reason);
-  return `<div class="toolbar admin-toolbar"><strong>관리자</strong><button class="secondary" data-click="logout">로그아웃</button></div>
+  return `<div class="toolbar admin-toolbar"><button class="secondary" data-click="logout">로그아웃</button></div>
     ${ratingPanel()}
     <div class="split">${playerPanel()}${meetingPanel()}</div>
     ${meeting ? `<section class="panel stack">${meetingSelector()}
