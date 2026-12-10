@@ -236,6 +236,7 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
         throw new Error("운영진이 참가자 점수 입력 SQL을 적용하면 사용할 수 있습니다.");
       }
       if (path.endsWith("/ladder_save_public_positions")) throw new Error("운영진이 리턴 자리 SQL을 적용하면 저장할 수 있습니다.");
+      if (path.endsWith("/ladder_manage_meeting")) throw new Error("모임 취소·삭제 SQL을 먼저 적용하세요.");
       throw new Error("DB 초기 설정이 필요합니다. Supabase에서 setup.sql을 실행하세요.");
     }
     throw new Error(result?.message || result?.msg || result?.error_description || "요청을 처리할 수 없습니다.");
@@ -295,7 +296,7 @@ async function load() {
 }
 
 function meetingLabel(meeting) {
-  return escapeHtml(meeting.meeting_date + " · " + meeting.venue);
+  return escapeHtml(meeting.meeting_date + " · " + meeting.venue + (meeting.cancellation_reason ? " · 취소" : ""));
 }
 
 function meetingSelector() {
@@ -450,6 +451,9 @@ function meetingRoster(meeting) {
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
+  if (meeting.cancellation_reason) return `<section class="panel stack">${meetingSelector()}
+    <div class="row">${meetingCanceledBadge}${meetingSchedule(meeting)}</div>
+    ${meetingCancellationNotice(meeting)}</section>`;
   return `<section class="panel stack">${meetingSelector()}
     <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
       ${meetingSchedule(meeting)}</div>
@@ -672,6 +676,31 @@ function meetingEditForm(meeting) {
   </details>`;
 }
 
+const meetingCanceledBadge = '<span class="badge meeting-canceled">취소됨</span>';
+
+function meetingCancellationNotice(meeting) {
+  return `<p class="meeting-cancellation"><strong>취소 사유</strong> ${escapeHtml(meeting.cancellation_reason)}</p>`;
+}
+
+function meetingManagement(meeting) {
+  const canceled = Boolean(meeting.cancellation_reason);
+  const hasResults = data.matches.some(match => match.meeting_id === meeting.id && (isScored(match) || match.score_entry_locked));
+  if (meeting.closed && !canceled) return "";
+  return `<details class="meeting-management"><summary>모임 취소·삭제 관리</summary>
+    ${hasResults ? '<p class="meta">스코어가 저장된 적이 있는 모임은 취소하거나 삭제할 수 없습니다. 남은 대진을 취소한 뒤 모임을 마감하세요.</p>' : `
+      ${canceled ? `<button type="button" class="secondary" data-click="restore-meeting" data-id="${meeting.id}">모임 복구</button>
+        <p class="meta">기존 대진과 참가 명단을 비공개 상태로 복구합니다.</p>` : `
+        <form class="meeting-cancel-form" data-action="cancel-meeting" data-id="${meeting.id}">
+          <label class="field">취소 사유<input name="reason" maxlength="100" placeholder="예: 우천으로 코트 사용 불가" required></label>
+          <button class="secondary meeting-danger">모임 취소</button>
+        </form>
+        <p class="meta">공개 중인 모임은 기존 링크에 취소 사유가 표시됩니다.</p>`}
+      ${meeting.shared ? '<p class="meta">모임 삭제는 비공개 상태에서만 가능합니다.</p>' : `<div class="meeting-delete-row"><span class="meta">모임과 저장된 대진을 영구 삭제합니다.</span>
+        <button type="button" class="secondary meeting-danger" data-click="delete-meeting" data-id="${meeting.id}">모임 삭제</button></div>`}
+    `}
+  </details>`;
+}
+
 function courtOptions(courts, selectedCourt) {
   return courts.map(court => `<option value="${escapeHtml(court)}"${court === selectedCourt ? " selected" : ""}>${escapeHtml(court)}</option>`).join("");
 }
@@ -870,18 +899,21 @@ function adminView() {
     <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
     <button>로그인</button></form></section>`;
   const meeting = data.meetings.find(item => item.id === selected);
+  const canceled = Boolean(meeting?.cancellation_reason);
   return `<div class="toolbar admin-toolbar"><strong>관리자</strong><button class="secondary" data-click="logout">로그아웃</button></div>
     ${ratingPanel()}
     <div class="split">${playerPanel()}${meetingPanel()}</div>
     ${meeting ? `<section class="panel stack">${meetingSelector()}
       <div class="row">${meetingSchedule(meeting)}<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
-      ${meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
+      ${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
+      ${canceled ? meetingCancellationNotice(meeting) : ""}
       <div class="meeting-actions" role="group" aria-label="모임 관리">
-      <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : "대진 공개"}</button>
+      <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
       ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
       ${meeting.closed ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>${meeting.closed ? "" : meetingEditForm(meeting)}
-    </section>${rosterPanel(meeting)}${fixedPairPanel(meeting)}${automaticSchedulePanel(meeting)}${addMatchPanel(meeting)}${matchList(meeting, true)}` : ""}
+      ${meetingManagement(meeting)}
+    </section>${canceled ? "" : rosterPanel(meeting) + fixedPairPanel(meeting) + automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)}` : ""}
     <dialog id="player-profile" class="admin-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
 
@@ -910,6 +942,17 @@ async function run(button, action, success) {
     if (button) button.disabled = false;
     busy = false;
   }
+}
+
+async function manageMeeting(id, action, reason = null) {
+  await api("/rest/v1/rpc/ladder_manage_meeting", {
+    method: "POST", body: { p_meeting: id, p_action: action, p_reason: reason }
+  });
+  if (scheduleDraft?.meetingId === id) scheduleDraft = null;
+  selectedRound = null;
+  correctionMatchId = undefined;
+  await load();
+  root.querySelector("#meeting-select")?.focus();
 }
 
 function scorePayload(form, participant = false) {
@@ -1159,6 +1202,14 @@ root.addEventListener("submit", event => {
     return role && role !== "클럽원" ? role : null;
   };
   const post = (table, body) => rest(table, "", { method: "POST", body, prefer: "return=representation" });
+  if (action === "cancel-meeting") {
+    run(event.submitter, async () => {
+      const reason = text("reason");
+      if (!reason) throw new Error("취소 사유를 입력하세요.");
+      await manageMeeting(id, "cancel", reason);
+    }, "모임을 취소했습니다.");
+    return;
+  }
   run(event.submitter, async () => {
     if (action === "public-positions") {
       const match = data.matches.find(item => item.id === id);
@@ -1445,6 +1496,15 @@ root.addEventListener("click", event => {
       if (navigator.clipboard) await navigator.clipboard.writeText(url.href);
       else window.prompt("조회 링크를 복사하세요.", url.href);
     }, "조회 링크를 준비했습니다.");
+    return;
+  }
+  if (click === "restore-meeting") {
+    run(button, () => manageMeeting(id, "restore"), "모임을 비공개 상태로 복구했습니다.");
+    return;
+  }
+  if (click === "delete-meeting") {
+    if (!meeting || !window.confirm(`${meeting.meeting_date} · ${meeting.venue} 모임을 영구 삭제할까요? 저장된 대진도 함께 삭제되며 복구할 수 없습니다.`)) return;
+    run(button, () => manageMeeting(id, "delete"), "모임을 삭제했습니다.");
     return;
   }
   if (click === "cancel-match" && !window.confirm("이 대진을 취소할까요?")) return;

@@ -438,6 +438,16 @@ button:disabled { opacity: .55; cursor: wait; }
 .meeting-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .meeting-actions button { padding: 6px; min-width: 0; font-size: .84rem; line-height: 1.25; word-break: keep-all; }
 .meeting-actions .meeting-close { color: var(--muted); }
+.meeting-management { border-top: 1px solid var(--line); padding-top: 8px; }
+.meeting-management > summary { color: var(--muted); font-size: .88rem; }
+.meeting-management > .meta { margin: 7px 0 0; }
+.meeting-cancel-form, .meeting-delete-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.meeting-delete-row { align-items: center; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.meeting-management button { padding-inline: 10px; font-size: .84rem; }
+.meeting-management .meeting-danger { color: var(--error-ink); border-color: var(--error-line); }
+.meeting-canceled, .meeting-cancellation { color: var(--error-ink); background: var(--error-wash); }
+.meeting-cancellation { margin: 0; padding: 10px 12px; border: 1px solid var(--error-line); border-radius: 8px; overflow-wrap: anywhere; }
+.meeting-cancellation strong { margin-inline-end: 6px; }
 details summary { padding: 3px 0; cursor: pointer; font-weight: 750; }
 details[open] > summary { margin-bottom: 10px; }
 
