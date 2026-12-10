@@ -1326,7 +1326,7 @@ root.addEventListener("submit", event => {
       await update("players", id, { club_role: clubRole() });
     }
     if (action === "player-note") {
-      await update("players", id, { note: text("note") || null });
+      await update("players", id, { note: text("note") });
     }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
@@ -1475,7 +1475,7 @@ root.addEventListener("click", event => {
       : `${player.nickname} 선수를 ${label}(으)로 전환할까요? 기존 경기 기록을 이어서 사용합니다.`)) return;
     const clearNote = !archiving && Boolean(player.note)
       && window.confirm(`관리자 메모 "${player.note}"도 삭제할까요?\n취소를 누르면 메모를 그대로 둡니다.`);
-    const body = archiving ? {archived: true} : {kind, club_role: null, ...(clearNote ? {note: null} : {})};
+    const body = archiving ? {archived: true} : {kind, club_role: null, ...(clearNote ? {note: ""} : {})};
     run(button, async () => {
       await update("players", id, body, playerStatusFilter(player));
       registrationReview = undefined;
