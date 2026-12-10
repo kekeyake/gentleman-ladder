@@ -647,6 +647,10 @@ function playerListItem(player) {
         <label class="field">직책<input name="club_role" list="club-roles" maxlength="30" value="${escapeHtml(player.club_role ?? "")}" placeholder="비워두면 클럽원"></label>
         <button>직책 저장</button>
       </form>
+      <form class="player-role-form" data-action="player-note" data-id="${id}">
+        <label class="field">관리자 메모<input name="note" maxlength="200" value="${escapeHtml(player.note ?? "")}" placeholder="비우고 저장하면 삭제"></label>
+        <button>메모 저장</button>
+      </form>
       <div class="player-actions">${kindButton}${archiveButton}</div>
     </div></details></li>`;
 }
@@ -1321,6 +1325,9 @@ root.addEventListener("submit", event => {
     if (action === "club-role") {
       await update("players", id, { club_role: clubRole() });
     }
+    if (action === "player-note") {
+      await update("players", id, { note: text("note") || null });
+    }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
         meeting_date: text("date"), venue: text("venue"), ...schedulePayload(form),
@@ -1466,8 +1473,11 @@ root.addEventListener("click", event => {
     if (!window.confirm(archiving
       ? `${player.nickname} 선수를 보관할까요? 이미 등록된 대진과 경기 기록은 보존됩니다.`
       : `${player.nickname} 선수를 ${label}(으)로 전환할까요? 기존 경기 기록을 이어서 사용합니다.`)) return;
+    const clearNote = !archiving && Boolean(player.note)
+      && window.confirm(`관리자 메모 "${player.note}"도 삭제할까요?\n취소를 누르면 메모를 그대로 둡니다.`);
+    const body = archiving ? {archived: true} : {kind, club_role: null, ...(clearNote ? {note: null} : {})};
     run(button, async () => {
-      await update("players", id, archiving ? {archived: true} : {kind, club_role: null}, playerStatusFilter(player));
+      await update("players", id, body, playerStatusFilter(player));
       registrationReview = undefined;
       await load();
     }, archiving ? "선수를 보관했습니다." : `${label}(으)로 전환했습니다.`);
