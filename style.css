@@ -919,3 +919,45 @@ button.cal-cell.is-selected::after { background: #fff; }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .public-meeting .meeting-bar, .public-meeting .meeting-tools { width: 100%; max-width: 560px; margin-inline: auto; }
+
+/* 레이팅 변동 · 예상 승률 · 랭킹 구분 */
+.rating-delta { display: inline-block; margin-inline-start: 6px; padding: 1px 6px; border-radius: 6px; font-size: .8rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rating-delta.up { color: #1B5E3A; background: #DFF1E6; }
+.rating-delta.down { color: #9A2B2B; background: #F8E3E3; }
+.rating-delta.flat { color: var(--muted); background: var(--surface-muted); }
+.profile-name .rating-delta { margin-inline-start: 4px; font-size: .72rem; padding: 0 5px; }
+.rating-reason { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); font-size: .82rem; }
+.placement-done { color: var(--primary); }
+.rating-trend { display: grid; gap: 2px; margin: 0; padding: 2px 14px 4px; }
+.player-rating-summary .clutch-record { padding: 0 14px 10px; font-size: .8rem; }
+.rating-spark { width: 100%; height: 56px; color: var(--primary); fill: var(--primary); }
+.rating-trend .meta, .clutch-record { margin: 0; }
+.clutch-record strong { color: var(--ink); }
+.rating-clutch { display: block; }
+@media (max-width: 620px) {
+  .rating-clutch { display: inline; font-size: inherit; }
+  .rating-clutch::before { content: " · "; }
+}
+.match-odds { display: grid; gap: 4px; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--canvas); font-size: .82rem; }
+.odds-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.odds-row > :last-child { text-align: end; }
+.odds-label { color: var(--muted); font-size: .75rem; }
+.odds-bar { height: 6px; border-radius: 3px; background: #E6C9C9; overflow: hidden; }
+.odds-bar span { display: block; height: 100%; background: var(--primary); }
+.stake b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.stake .up { color: #1B5E3A; }
+.stake .down { color: #9A2B2B; }
+.match-changes { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 0; }
+.ranking-board { margin-bottom: 4px; }
+.ranking-board button { flex: 1; }
+.tiebreak-points { margin-inline-start: 1px; font-size: .62em; font-weight: 700; vertical-align: super; }
+.score-tiebreak { grid-column: 1 / 2; }
+.score-hint { grid-column: 1 / -1; }
+.score-save { grid-row: 1; grid-column: 3; }
+.score-tiebreak .field { display: grid; grid-template-columns: minmax(0, 1fr) 64px; align-items: center; gap: 8px; }
+.score-tiebreak input { padding: 0; font-size: 1.25rem; font-weight: 800; text-align: center; }
+.score-tiebreak[hidden], .score-hint:empty { display: none; }
+.score-hint { margin: 0; }
+@media (max-width: 620px) {
+  .score-save { grid-row: auto; grid-column: auto; }
+}

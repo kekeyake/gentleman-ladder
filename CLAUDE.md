@@ -19,9 +19,10 @@ Claude(Claude Code, claude.ai)가 이 저장소에서 작업할 때 읽는 작�
 
 ### 데이터 필드(주요)
 
-- player: `id, nickname, kind(member|guest), archived, club_role, note`
+- player: `id, nickname, kind(member|guest), archived, club_role, note, start_rating`
 - meeting: `id, meeting_date, venue, starts_at, ends_at, courts[], roster[], fixed_pairs[], shared, closed, cancellation_reason, ball_usage`
-- match: `id, meeting_id, round, court, a1, a2, b1, b2, score_a, score_b, mode(ladder|casual), canceled, a_deuce, b_deuce, timed`
+- match: `id, meeting_id, round, court, a1, a2, b1, b2, score_a, score_b, mode(ladder|casual), canceled, a_deuce, b_deuce, timed, tiebreak_points`
+- `timed`는 DB 트리거가 스코어로 정합니다(양 팀 5게임 이하, 5:5 제외). 스코어 규칙은 테이블 제약으로 막혀 있습니다.
 - ball purchase: `id, purchased_on, boxes | cans, note, created_at, updated_at`
 
 ## 화면 구조

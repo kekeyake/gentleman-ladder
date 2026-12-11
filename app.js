@@ -1,4 +1,4 @@
-import { calculateRatings, placementMatches } from "./rating.js?v=admin-rating";
+import { calculateRatingDetails, matchStakes, placementMatches, scoreKind } from "./rating.js?v=rating-v10";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition } from "./positions.js?v=1";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
@@ -65,6 +65,32 @@ function matchPlayerName(id) {
 }
 const byMeeting = id => data.matches.filter(match => match.meeting_id === id && !match.canceled);
 const isScored = match => match.score_a !== null;
+let ratingCache = null;
+function ratingDetails() {
+  if (ratingCache?.source !== data) ratingCache = { source: data, details: calculateRatingDetails(data) };
+  return ratingCache.details;
+}
+const calculateRatings = () => ratingDetails().ratings;
+const matchChange = (match, id) => isScored(match) ? ratingDetails().changes.get(match.id)?.[id] ?? null : null;
+function signed(value) {
+  const rounded = Math.round(value);
+  return rounded > 0 ? `+${rounded}` : rounded < 0 ? `−${Math.abs(rounded)}` : "±0";
+}
+const deltaChip = (value, extra = "") => `<span class="rating-delta ${Math.round(value) > 0 ? "up" : Math.round(value) < 0 ? "down" : "flat"}${extra ? " " + extra : ""}">${signed(value)}</span>`;
+function matchScoreKind(match) {
+  return isScored(match) ? scoreKind(match.score_a, match.score_b, match.tiebreak_points ?? null) : null;
+}
+function scoreDisplay(match, flip = false) {
+  const [own, other] = flip ? [match.score_b, match.score_a] : [match.score_a, match.score_b];
+  const points = Number.isInteger(match.tiebreak_points) ? `<small class="tiebreak-points">(${match.tiebreak_points})</small>` : "";
+  return `${own}${own < other ? points : ""} : ${other}${other < own ? points : ""}`;
+}
+function playerRanks() {
+  const ratings = calculateRatings();
+  const official = rankedRatings(ratings.filter(player => player.matches >= placementMatches), false);
+  const provisional = rankedRatings(ratings, false);
+  return { ratings, official, provisional };
+}
 const sortMatches = (a, b) => a.round - b.round || a.court.localeCompare(b.court, "ko", { numeric: true });
 const matchPositions = [["a1", returnSides.deuce], ["a2", returnSides.ad], ["b1", returnSides.deuce], ["b2", returnSides.ad]];
 const importColumns = ["순서", "코트", "A팀1", "A팀2", "B팀1", "B팀2", "모드"];
@@ -111,7 +137,7 @@ function scheduleSnapshot(meeting) {
   ]);
 }
 
-function generateSchedule(meeting, rounds, mode) {
+function generateSchedule(meeting, rounds, mode, style = "close") {
   const firstRound = nextRound(meeting.id);
   if (!Number.isInteger(rounds) || rounds < 1 || firstRound + rounds > 100) {
     throw new Error("등록할 수 있는 순서 수를 확인하세요.");
@@ -146,6 +172,53 @@ function generateSchedule(meeting, rounds, mode) {
   }
 
   byMeeting(meeting.id).forEach(record);
+  const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
+  const rating = id => ratingOf.get(id) ?? 1000;
+  const previousMeeting = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason &&
+    `${item.meeting_date}|${item.starts_at ?? ""}` < `${meeting.meeting_date}|${meeting.starts_at ?? ""}`)
+    .sort((a, b) => `${b.meeting_date}|${b.starts_at ?? ""}`.localeCompare(`${a.meeting_date}|${a.starts_at ?? ""}`))[0];
+  const lastPartners = new Set((previousMeeting ? byMeeting(previousMeeting.id) : []).flatMap(match =>
+    [key(match.a1, match.a2), key(match.b1, match.b2)]));
+  const allPartners = new Map();
+  const allOpponents = new Map();
+  for (const match of data.matches) {
+    if (match.canceled || match.meeting_id === meeting.id) continue;
+    increment(allPartners, key(match.a1, match.a2));
+    increment(allPartners, key(match.b1, match.b2));
+    for (const first of [match.a1, match.a2]) for (const second of [match.b1, match.b2]) increment(allOpponents, key(first, second));
+  }
+  // 접전 위주: 팀 평균 차이를 가장 줄인다. 골고루 섞기: 같은 파트너·상대 반복을 더 강하게 피한다.
+  const weights = style === "mix"
+    ? { balance: 0.25, today: 1.5, history: 1 }
+    : { balance: 1, today: 1, history: 0.3 };
+  const fixedKeys = new Set(pairs.map(pair => key(...pair)));
+  function roundCost(matchups) {
+    let cost = 0;
+    for (const [teamA, teamB] of matchups) {
+      const average = team => (rating(team[0]) + rating(team[1])) / 2;
+      cost += weights.balance * Math.abs(average(teamA) - average(teamB)) / 10;
+      for (const team of [teamA, teamB]) {
+        const pair = key(...team);
+        if (fixedKeys.has(pair)) continue;
+        cost += weights.today * 50 * count(partners, pair);
+        cost += weights.today * (lastPartners.has(pair) ? 6 : 0);
+        cost += weights.history * 2 * count(allPartners, pair);
+      }
+      for (const first of teamA) for (const second of teamB) {
+        cost += weights.today * 3 * count(opponents, key(first, second));
+        cost += weights.history * 0.5 * count(allOpponents, key(first, second));
+      }
+    }
+    return cost;
+  }
+  const shuffle = items => {
+    const copy = [...items];
+    for (let index = copy.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [copy[index], copy[other]] = [copy[other], copy[index]];
+    }
+    return copy;
+  };
   const generated = [];
   for (let round = firstRound; round < firstRound + rounds; round++) {
     const rank = units => units.map(players => ({
@@ -172,27 +245,44 @@ function generateSchedule(meeting, rounds, mode) {
       }
     }
 
-    const teams = chosen.selectedPairs.map(unit => unit.players);
+    const fixedTeams = chosen.selectedPairs.map(unit => unit.players);
     const available = chosen.selectedSingles.flatMap(unit => unit.players);
-    while (available.length) {
-      const first = available.shift();
-      const partner = available.reduce((best, id) =>
-        count(partners, key(first, id)) < count(partners, key(first, best)) ? id : best
-      );
-      available.splice(available.indexOf(partner), 1);
-      teams.push([first, partner]);
+    let best;
+    for (let attempt = 0; attempt < 1500; attempt++) {
+      const order = shuffle(available);
+      const teams = [...fixedTeams];
+      for (let index = 0; index < order.length; index += 2) teams.push([order[index], order[index + 1]]);
+      const shuffled = shuffle(teams);
+      const matchups = [];
+      for (let index = 0; index < shuffled.length; index += 2) matchups.push([shuffled[index], shuffled[index + 1]]);
+      const cost = roundCost(matchups);
+      if (!best || cost < best.cost) best = { cost, matchups };
+    }
+    // 무작위 탐색 뒤, 고정 페어가 아닌 두 선수를 맞바꿔 더 나아지면 받아들인다.
+    const movable = new Set(available);
+    for (let improved = true; improved;) {
+      improved = false;
+      const slots = best.matchups.flatMap((matchup, m) => matchup.flatMap((team, t) => team.map((id, p) => [m, t, p, id])))
+        .filter(([, , , id]) => movable.has(id));
+      for (let i = 0; i < slots.length && !improved; i++) {
+        for (let j = i + 1; j < slots.length && !improved; j++) {
+          const [m1, t1, p1] = slots[i];
+          const [m2, t2, p2] = slots[j];
+          if (m1 === m2 && t1 === t2) continue;
+          const next = best.matchups.map(matchup => matchup.map(team => [...team]));
+          [next[m1][t1][p1], next[m2][t2][p2]] = [next[m2][t2][p2], next[m1][t1][p1]];
+          const cost = roundCost(next);
+          if (cost < best.cost - 1e-9) { best = { cost, matchups: next }; improved = true; }
+        }
+      }
     }
 
-    for (const court of meeting.courts.slice(0, teamCount / 2)) {
-      const [a1, a2] = teams.shift();
-      const meetingsAgainst = team => team.reduce((sum, id) =>
-        sum + count(opponents, key(a1, id)) + count(opponents, key(a2, id)), 0);
-      const opponent = teams.reduce((best, team) => meetingsAgainst(team) < meetingsAgainst(best) ? team : best);
-      const [b1, b2] = teams.splice(teams.indexOf(opponent), 1)[0];
+    meeting.courts.slice(0, teamCount / 2).forEach((court, index) => {
+      const [[a1, a2], [b1, b2]] = best.matchups[index];
       const match = applyFixedPairPositions({ meeting_id: meeting.id, round, court, mode, a1, a2, b1, b2 }, pairs);
       generated.push(match);
       record(match);
-    }
+    });
   }
   return generated;
 }
@@ -458,10 +548,31 @@ function meetingSelector() {
   return `<label class="field">모임 선택<select id="meeting-select">${options}</select></label>`;
 }
 
+function matchOdds(match) {
+  if (match.mode !== "ladder" || match.canceled) return "";
+  const { expectedA, ratingA, ratingB, stakeA, stakeB } = matchStakes(ratingDetails(), match, data.players);
+  const percent = Math.round(expectedA * 100);
+  const points = value => Math.round(value).toLocaleString("ko-KR");
+  const stake = ({ win, loss }) => `<span class="stake"><b class="up">${signed(win)}</b> / <b class="down">${signed(loss)}</b></span>`;
+  return `<div class="match-odds" role="group" aria-label="예상 승률 A팀 ${percent}%, B팀 ${100 - percent}%">
+    <div class="odds-row"><span><strong>${percent}%</strong> 평균 ${points(ratingA)}</span><span class="odds-label">예상 승률</span><span>평균 ${points(ratingB)} <strong>${100 - percent}%</strong></span></div>
+    <div class="odds-bar" aria-hidden="true"><span style="width:${percent}%"></span></div>
+    <div class="odds-row stakes">${stake(stakeA)}<span class="odds-label">이기면 / 지면</span>${stake(stakeB)}</div>
+  </div>`;
+}
+
+function matchChangeLine(match) {
+  const record = ratingDetails().changes.get(match.id);
+  if (!record) return "";
+  return `<p class="meta match-changes">${[match.a1, match.a2, match.b1, match.b2].map(id =>
+    `<span>${matchPlayerName(id)} ${deltaChip(record[id].delta)}</span>`).join("")}</p>`;
+}
+
 function matchCard(match, meeting, editable) {
   const scored = isScored(match);
-  const score = scored ? `${match.score_a} : ${match.score_b}` : "vs";
-  const status = scored ? (match.timed ? "시간 종료" : "") : "경기 예정";
+  const kind = matchScoreKind(match);
+  const score = scored ? scoreDisplay(match) : "vs";
+  const status = scored ? ({ timed: "시간 종료", tiebreak: "타이브레이크" }[kind] ?? "") : "경기 예정";
   const courtIndex = meeting.courts?.indexOf(match.court) ?? -1;
   const courtNumber = match.court.trim().match(/^([1-8])(?:\s*코트)?$/)?.[1];
   const isCorrectionTarget = editable && match.id === correctionMatchId;
@@ -472,7 +583,7 @@ function matchCard(match, meeting, editable) {
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
     return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
-      ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}</button>`;
+      ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}${matchChange(match, id) ? deltaChip(matchChange(match, id).delta) : ""}</button>`;
   }).join("");
   const outcome = Math.sign(match.score_a - match.score_b);
   const publicScore = scored
@@ -485,6 +596,8 @@ function matchCard(match, meeting, editable) {
   return `${card}
     ${heading}
     ${editable ? scoreForm(match) : teams}
+    ${editable && scored ? matchChangeLine(match) : ""}
+    ${scored ? "" : matchOdds(match)}
     ${canScore || canPosition ? `<div class="public-match-actions">
       ${canPosition ? `<details><summary>리턴 자리 정하기</summary>${positionForm(match)}</details>` : ""}
       ${canScore ? `<details><summary>점수 입력</summary>${scoreForm(match, true)}</details>` : ""}
@@ -525,6 +638,19 @@ function canEnterPosition(match, meeting) {
   return canEnterScore(match, meeting) && !match.position_entry_locked && !match.a_deuce;
 }
 
+function scoreHint(a, b) {
+  if (!Number.isInteger(a) || !Number.isInteger(b)) return "";
+  const high = Math.max(a, b);
+  const low = Math.min(a, b);
+  if (high === 7) return "7:5, 7:6은 6:5로 입력하고 타이브레이크 진 팀 포인트를 적어 주세요.";
+  if (high === 6 && low === 5) return "5:5 타이브레이크 승부예요. 진 팀이 딴 포인트를 입력하세요.";
+  const kind = scoreKind(a, b);
+  if (kind === "draw") return "5:5 무승부로 저장돼요.";
+  if (kind === "timed") return "양 팀 5게임 이하라 시간 종료로 저장돼요. 점수 변동은 절반만 반영돼요.";
+  if (kind === "set") return "";
+  return "저장할 수 없는 스코어예요. 6:0~6:4, 6:5(타이브레이크), 5:5, 양 팀 5게임 이하만 가능해요.";
+}
+
 function scoreForm(match, participant = false) {
   const playerAt = (key, id) => {
     const side = returnSide(match,key,id);
@@ -532,16 +658,19 @@ function scoreForm(match, participant = false) {
   };
   const team = (key, label, first, second, score) => `<label class="field score-team">
     <span class="score-team-name"><span class="meta">${label}</span><span class="score-players">${playerAt(key,first)}${playerAt(key,second)}</span></span>
-    <input name="${key}" type="number" inputmode="numeric" min="0" max="7" required value="${score ?? ""}">
+    <input name="${key}" type="number" inputmode="numeric" min="0" max="6" required value="${score ?? ""}" data-score-input>
   </label>`;
   return `<form class="score-form" data-action="${participant ? "participant-score" : "score"}" data-id="${match.id}" novalidate>
     <div class="score-entry">
       ${team("a", "A팀", match.a1, match.a2, match.score_a)}
       ${team("b", "B팀", match.b1, match.b2, match.score_b)}
+      <div class="score-tiebreak" data-score-tiebreak${matchScoreKind(match) === "tiebreak" ? "" : " hidden"}>
+        <label class="field">타이브레이크 진 팀 포인트<input name="tiebreak" type="number" inputmode="numeric" min="0" max="30" value="${match.tiebreak_points ?? ""}"></label>
+      </div>
+      <p class="meta score-hint" data-score-hint aria-live="polite"></p>
       <button class="score-save" type="submit">스코어 저장</button>
     </div>
     <div class="score-options">
-      <label class="chip"><input name="timed" type="checkbox" ${match.timed ? "checked" : ""}>시간 종료</label>
       ${participant ? "" : isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>` : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`}
     </div>
   </form>`;
@@ -575,7 +704,8 @@ function meetingRoster(meeting) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
   const ids = meeting.roster ?? matches.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2]);
   const players = [...new Set(ids)].sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"));
-  const ratings = new Map(calculateRatings(data).map(player => [player.id, player]));
+  const ratings = new Map(calculateRatings().map(player => [player.id, player]));
+  const todayChanges = id => matches.map(match => matchChange(match, id)).filter(Boolean);
   return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
     ${players.length ? `<ul class="meeting-roster-list">${players.map(id => {
       const games = matches.flatMap(match => {
@@ -588,7 +718,7 @@ function meetingRoster(meeting) {
       const mainPosition = returnSides[side] ?? (side === "tie" ? "동률" : "미정");
       return `<li><details><summary>
         <span class="roster-player-name">${matchPlayerName(id)}</span>
-        <span class="roster-player-count">${games.length}경기</span>
+        <span class="roster-player-count">${games.length}경기${todayChanges(id).length ? ` ${deltaChip(todayChanges(id).reduce((sum, item) => sum + item.delta, 0))}` : ""}</span>
         <span class="meta roster-player-stats">레이팅 ${ratingText} · 주포지션 ${mainPosition}</span>
         <span class="roster-chevron" aria-hidden="true">›</span>
       </summary>${games.length ? `<ul class="roster-games">${games.map(({match, partner}) => `<li>
@@ -735,11 +865,21 @@ function showPlayerProfile() {
   const position = primaryPosition(playerHistory(data, profilePlayer, "ladder"));
   const rate = value => value === null ? "—" : `${value}%`;
   const record = item => `${item.wins}승 ${item.draws}무 ${item.losses}패`;
-  const ratings = calculateRatings(data);
+  const { ratings, official, provisional } = playerRanks();
   const playerRating = ratings.find(player => player.id === profilePlayer);
   const ratingValue = playerRating?.matches ? Math.round(playerRating.rating).toLocaleString("ko-KR") : null;
   const includeGuests = admin && showRatingGuests;
-  const rank = rankedRatings(ratings, includeGuests).find(player => player.id === profilePlayer)?.rank;
+  const placed = playerRating?.matches >= placementMatches;
+  const rank = admin ? rankedRatings(ratings, includeGuests).find(player => player.id === profilePlayer)?.rank
+    : (placed ? official : provisional).find(player => player.id === profilePlayer)?.rank;
+  const rankLabel = admin ? "레이팅 순위" : placed ? "정식 랭킹" : "임시 랭킹";
+  const changeOf = row => matchChange(row.match, profilePlayer);
+  const ladderChanges = playerHistory(data, profilePlayer, "ladder").map(changeOf).filter(Boolean).reverse();
+  const recent = ladderChanges.slice(-5);
+  const trend = ladderChanges.length > 1 ? ratingTrend([playerRating.start, ...ladderChanges.map(item => item.rating)]) : "";
+  const clutch = playerRating && playerRating.clutchWins + playerRating.clutchLosses
+    ? `<p class="meta clutch-record">클러치 기록 · 타이브레이크 <strong>${playerRating.clutchWins}승 ${playerRating.clutchLosses}패</strong></p>` : "";
+  const changeLine = row => changeOf(row) ? `<p class="rating-reason">${changeOf(row).placementDone ? '<strong class="placement-done">배치 완료!</strong> ' : ""}${escapeHtml(changeOf(row).reason)}</p>` : "";
   const ratingScope = admin
     ? `전체 래더 복식 · 게스트 ${includeGuests ? "포함" : "제외"}`
     : "공개 래더 복식 · 클럽원 순위";
@@ -750,14 +890,16 @@ function showPlayerProfile() {
     <div class="profile-body">
       <section class="player-rating-summary" aria-label="선수 레이팅 요약">
         <dl class="profile-ranking player-rating-metrics">
-          <div><dt>레이팅 순위</dt><dd><span class="rating-figure"><strong>${rank ?? "—"}</strong>${rank ? `<span class="rating-unit">위</span>` : ""}</span></dd></div>
+          <div><dt>${rankLabel}</dt><dd><span class="rating-figure"><strong>${rank ?? "—"}</strong>${rank ? `<span class="rating-unit">위</span>` : ""}</span></dd></div>
           <div><dt>레이팅 점수</dt><dd><span class="rating-figure"><strong>${ratingValue ?? "—"}</strong>${ratingValue ? `<span class="rating-unit">점</span>` : ""}</span>
-            ${!admin && ratingValue && playerRating.matches < placementMatches ? '<span class="badge">잠정</span>' : ""}</dd></div>
+            ${ratingValue && !placed ? `<span class="badge">배치 ${playerRating.matches}/${placementMatches}</span>` : ""}</dd></div>
         </dl>
+        ${trend ? `<div class="rating-trend">${trend}<p class="meta">최근 ${recent.length}경기 ${deltaChip(recent.reduce((sum, item) => sum + item.delta, 0))}</p></div>` : ""}
         <div class="meta player-rating-scope">
           <span>${ratingScope}${ratingValue && !rank ? " · 순위 집계 대상 외" : ""}</span>
           ${admin ? "" : '<span>등급 준비 중</span>'}
         </div>
+        ${clutch}
       </section>
       <p class="meta">${returnSides[position] ? `주 포지션 후보 · ${returnSides[position]} (래더)`
         : position === "tie" ? "주 포지션 보류 · 래더 승률 동률" : "주 포지션 집계 중 · 자리별 래더 승패 5경기 필요"}</p>
@@ -776,7 +918,8 @@ function showPlayerProfile() {
       <h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
       ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
         <strong class="profile-opponents"><span class="profile-versus">vs</span> ${row.opponents.map(playerName).join(" · ")}</strong>
-        <div class="history-result profile-result">${historyResult(row)}</div>
+        <div class="history-result profile-result">${historyResult(row)}${changeOf(row) ? deltaChip(changeOf(row).delta) : ""}</div>
+        ${changeLine(row)}
         <div class="meta profile-match-meta">
           <span class="profile-match-date">${row.match.mode === "ladder" ? "래더" : "일반"} · ${escapeHtml(row.meeting.meeting_date)}</span>
           <span class="profile-match-partner">· 페어 ${playerName(row.partner)}</span>
@@ -788,20 +931,49 @@ function showPlayerProfile() {
   if (!dialog.open) dialog.showModal();
 }
 
+function ratingTrend(values) {
+  const width = 300, height = 56, pad = 4;
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = Math.max(max - min, 1);
+  const points = values.map((value, index) => [
+    pad + index * (width - pad * 2) / (values.length - 1),
+    pad + (1 - (value - min) / span) * (height - pad * 2)
+  ]);
+  const path = points.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const [lastX, lastY] = points.at(-1);
+  return `<svg class="rating-spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="레이팅 추이 ${Math.round(values[0])}점에서 ${Math.round(values.at(-1))}점">
+    <path d="${path}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <circle cx="${lastX}" cy="${lastY}" r="3.5"/></svg>`;
+}
+
+let rankingBoard = null;
+
+function rankingBoardSwitch(official, provisional, board, attribute) {
+  const placing = provisional.filter(player => player.matches && player.matches < placementMatches).length;
+  return `<div class="rating-segment ranking-board" role="group" aria-label="랭킹 종류">
+      <button type="button" class="secondary" ${attribute}="official" aria-pressed="${board === "official"}">정식 랭킹 ${official.length}명</button>
+      <button type="button" class="secondary" ${attribute}="provisional" aria-pressed="${board === "provisional"}">임시 랭킹</button>
+    </div>
+    <p class="meta">${board === "official" ? `배치 ${placementMatches}경기를 마친 선수만 순위에 올라요.${placing ? ` 배치 중 ${placing}명은 임시 랭킹에서 볼 수 있어요.` : ""}`
+      : "배치 중인 선수까지 넣은 순위예요. 배치 중 점수는 크게 움직여요."}</p>`;
+}
+
 function showPublicRanking(dialog, sort = "rating") {
-  const rankings = rankedRatings(calculateRatings(data), false);
+  const { official, provisional } = playerRanks();
+  const board = rankingBoard ?? (official.length >= 3 ? "official" : "provisional");
+  const rankings = board === "official" ? official : provisional;
   if (sort === "wins") rankings.sort((a, b) => b.wins - a.wins);
   dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
     <div class="profile-body">
-      <p class="meta">공개 래더 복식 · 클럽원 순위</p>
+      ${rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
       ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
       ${rankings.length ? `<div class="rating-segment profile-ranking-sort" role="group" aria-label="랭킹 정렬">
         ${Object.entries({rating:"레이팅순",wins:"다승순"}).map(([key, label]) =>
           `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
-      </div>${ratingTable(rankings, profilePlayer)}` : '<p class="muted">표시할 클럽원이 없습니다.</p>'}
+      </div>${ratingTable(rankings, profilePlayer)}` : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}
     </div>`;
   dialog.scrollTop = 0;
 }
@@ -812,7 +984,8 @@ function resultBadge(outcome) {
 }
 
 function historyResult(row) {
-  return `<strong class="score">${row.scored} : ${row.conceded}</strong>${resultBadge(row.outcome)}`;
+  const flip = [row.match.b1, row.match.b2].includes(profilePlayer);
+  return `<strong class="score">${scoreDisplay(row.match, flip)}</strong>${resultBadge(row.outcome)}`;
 }
 
 function adminHistoryRow(row) {
@@ -831,10 +1004,11 @@ function adminHistoryRow(row) {
     <div class="history-game-line"><div class="history-lineup">
       <div class="history-duo">${pair([profilePlayer, row.partner], mine)}</div><span class="meta">vs</span>
       <div class="history-duo">${pair(opponents, other)}</div>
-    </div><div class="history-result">${historyResult(row)}</div></div>
+    </div><div class="history-result">${historyResult(row)}${matchChange(match, profilePlayer) ? deltaChip(matchChange(match, profilePlayer).delta) : ""}</div></div>
+    ${matchChange(match, profilePlayer) ? `<p class="rating-reason">${escapeHtml(matchChange(match, profilePlayer).reason)}</p>` : ""}
     <div class="meta history-game-meta">
       <span>${escapeHtml(meeting.meeting_date)} · ${match.round}순서 · ${escapeHtml(match.court)} · ${match.mode === "ladder" ? "래더" : "일반"}</span>
-      ${match.timed ? '<span class="badge history-time">시간 종료</span>' : ""}
+      ${matchScoreKind(match) === "timed" ? '<span class="badge history-time">시간 종료</span>' : matchScoreKind(match) === "tiebreak" ? '<span class="badge">타이브레이크</span>' : ""}
       ${!match.a_deuce || !match.b_deuce ? '<span class="badge">자리 미기록</span>' : ""}
       <button type="button" class="secondary history-edit" data-profile-jump="${escapeHtml(match.id)}">경기 정정</button>
     </div></li>`;
@@ -856,6 +1030,10 @@ function playerPanel() {
       <div class="grid"><label class="field">닉네임<input name="nickname" required maxlength="30"></label>
       <label class="field">구분<select name="kind"><option value="member">클럽원</option><option value="guest">게스트</option></select></label>
       <div data-club-role><label class="field">직책<input name="club_role" list="club-roles" maxlength="30" placeholder="비워두면 클럽원"></label></div>
+      <div data-guest-start hidden><label class="field">실력이 비슷한 클럽원<select name="similar_member">
+        <option value="">고르지 않음 · 1000점</option>
+        ${similarMemberOptions()}
+      </select></label></div>
       <label class="field">관리자 메모<input name="note" maxlength="200"></label></div>
       <button>선수 등록</button></form>
     ${registrationReview ? playerRegistrationReview(registrationReview) : ""}
@@ -863,6 +1041,14 @@ function playerPanel() {
       <summary>${label} ${players.length}명</summary>
       ${players.length ? `<ul class="list">${players.map(playerListItem).join("")}</ul>` : `<p class="meta">표시할 선수가 없습니다.</p>`}</details>`).join("")}</div>
   </section>`;
+}
+
+function similarMemberOptions() {
+  const ratings = new Map(calculateRatings().map(player => [player.id, player]));
+  return data.players.filter(player => !player.archived && !isGuest(player) && ratings.get(player.id)?.matches)
+    .map(player => ({ player, rating: Math.round(ratings.get(player.id).rating) }))
+    .sort((a, b) => b.rating - a.rating)
+    .map(({ player, rating }) => `<option value="${escapeHtml(player.id)}">${escapeHtml(player.nickname)} · ${rating.toLocaleString("ko-KR")}점</option>`).join("");
 }
 
 function playerRegistrationReview({player, candidates}) {
@@ -901,7 +1087,8 @@ function playerListItem(player) {
   const kindButton = `<button type="button" class="secondary" data-click="change-player-kind" data-id="${id}" aria-label="${name} ${isMember ? "게스트로 전환" : "클럽원으로 전환"}">${isMember ? "게스트로 전환" : "클럽원 전환"}</button>`;
   const identity = `<div class="player-list-identity"><strong>${name}</strong>
       ${player.archived || player.club_role ? `<span class="${badgeClass}">${escapeHtml(badge)}</span>` : ""}
-      ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}</div>`;
+      ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}
+      ${isGuest(player) && Number.isFinite(player.start_rating) ? `<span class="meta">시작 ${player.start_rating.toLocaleString("ko-KR")}점</span>` : ""}</div>`;
   if (player.archived) return `<li><div class="player-list-row">${identity}</div>
     <p class="meta player-list-note">같은 닉네임으로 다시 등록하면 복구할 수 있습니다.</p></li>`;
   return `<li><details class="player-manage"><summary><span class="player-list-row">${identity}
@@ -1059,7 +1246,9 @@ function automaticSchedulePanel(meeting) {
       <div class="grid">
         <label class="field">추가할 순서 수<input name="rounds" type="number" min="1" max="${maxRounds}" value="${Math.min(draft?.rounds ?? 4, maxRounds)}" required></label>
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
+        <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
+      <p class="meta">접전 위주는 팀 평균 점수를 비슷하게 맞추고, 골고루 섞기는 같은 파트너·상대를 더 피해요. 두 방식 모두 같은 날 같은 파트너는 한 번만 묶어요.</p>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
       <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
     </form>` : ""}
@@ -1081,6 +1270,7 @@ function automaticSchedulePanel(meeting) {
           const side = returnSide(match, team, id);
           return `${matchPlayerName(id)}${side ? ` <small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}`;
         }).join(" · ")}</span>`).join('<span class="score">vs</span>')}</div>
+        ${matchOdds(match)}
       </li>`).join("")}</ul>
       <form data-action="save-schedule" data-id="${meeting.id}">
         <button>${meeting.shared ? "대진 저장 및 공개" : "대진 일괄 저장"}</button>
@@ -1112,8 +1302,14 @@ function rankedRatings(ratings, includeGuests) {
   });
 }
 
+let adminRankingBoard = null;
+
 function ratingPanel() {
-  const ratings = rankedRatings(calculateRatings(data), showRatingGuests);
+  const all = calculateRatings();
+  const official = rankedRatings(all.filter(player => player.matches >= placementMatches), showRatingGuests);
+  const provisional = rankedRatings(all, showRatingGuests);
+  const board = adminRankingBoard ?? (official.filter(player => !isGuest(data.players.find(item => item.id === player.id))).length >= 3 ? "official" : "provisional");
+  const ratings = board === "official" ? official : provisional;
   if (ratingSort === "wins") ratings.sort((a, b) => b.wins - a.wins);
   const sortButton = (mode, label) => `<button type="button" class="secondary" data-rating-sort="${mode}" aria-pressed="${ratingSort === mode}">${label}</button>`;
   return `<section id="ratings-panel" class="panel rating-panel">
@@ -1122,6 +1318,7 @@ function ratingPanel() {
       <p class="meta">래더 복식 기록으로 계산합니다.</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
+    ${rankingBoardSwitch(official, provisional, board, "data-rating-board")}
     <div class="rating-controls">
       <div class="rating-segment" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}</div>
       <div class="rating-segment" role="group" aria-label="게스트 표시">
@@ -1129,8 +1326,65 @@ function ratingPanel() {
         <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
       </div>
     </div>
-    ${ratings.length ? ratingTable(ratings) : `<p class="muted">${data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
+    ${ratings.length ? ratingTable(ratings) : `<p class="muted">${board === "official" ? "아직 배치를 마친 선수가 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
+  </section>
+  <section class="panel stack" id="rating-export">
+    <h3>기록 내려받기</h3>
+    <p class="meta">계산 결과를 CSV로 받아요. 엑셀이나 구글 시트에서 바로 열 수 있어요. 원본 백업은 Supabase에서 받으세요.</p>
+    <div class="row">
+      <button type="button" class="secondary" data-csv="ranking">랭킹 CSV</button>
+      <button type="button" class="secondary" data-csv="changes">경기별 변동 CSV</button>
+    </div>
   </section>`;
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function downloadCsv(kind) {
+  const details = ratingDetails();
+  const meetingOf = new Map(data.meetings.map(meeting => [meeting.id, meeting]));
+  const member = id => isGuest(data.players.find(player => player.id === id)) ? "게스트" : "클럽원";
+  const placed = player => player.matches >= placementMatches;
+  let rows;
+  if (kind === "ranking") {
+    const official = rankedRatings(details.ratings.filter(placed), true);
+    const provisional = rankedRatings(details.ratings, true);
+    rows = [["임시 순위", "정식 순위", "선수", "구분", "레이팅", "RD", "시작 점수", "래더 경기", "승", "무", "패", "배치", "클러치 승", "클러치 패"],
+      ...provisional.map(player => [
+        player.rank ?? "", official.find(item => item.id === player.id)?.rank ?? "", nickname(player.id), member(player.id),
+        Math.round(player.rating), Math.round(player.rd), player.start, player.matches, player.wins, player.draws, player.losses,
+        placed(player) ? "완료" : `${player.matches}/${placementMatches}`, player.clutchWins, player.clutchLosses
+      ])];
+  } else {
+    rows = [["모임 날짜", "순서", "코트", "A팀", "B팀", "스코어", "경기 구분", "보정", "선수", "선수 구분", "팀", "변동", "변동 후", "배치 중", "게스트 포함 경기", "이유"]];
+    const ordered = data.matches.filter(match => details.changes.has(match.id)).sort((a, b) =>
+      meetingOf.get(a.meeting_id).meeting_date.localeCompare(meetingOf.get(b.meeting_id).meeting_date) || sortMatches(a, b));
+    for (const match of ordered) {
+      const record = details.changes.get(match.id);
+      const ids = [match.a1, match.a2, match.b1, match.b2];
+      const withGuest = ids.some(id => member(id) === "게스트") ? "예" : "";
+      const kindLabel = { timed: "시간 종료", tiebreak: "타이브레이크", draw: "무승부" }[matchScoreKind(match)] ?? "";
+      for (const id of ids) {
+        const change = record[id];
+        rows.push([
+          meetingOf.get(match.meeting_id).meeting_date, match.round, match.court,
+          `${nickname(match.a1)}/${nickname(match.a2)}`, `${nickname(match.b1)}/${nickname(match.b2)}`,
+          `${match.score_a}:${match.score_b}${Number.isInteger(match.tiebreak_points) ? `(${match.tiebreak_points})` : ""}`, kindLabel,
+          change.coefficient.toFixed(2), nickname(id), member(id), [match.a1, match.a2].includes(id) ? "A" : "B",
+          Math.round(change.delta), Math.round(change.rating), change.placement ? "예" : "", withGuest, change.reason
+        ]);
+      }
+    }
+  }
+  const csv = "\ufeff" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `gentleman-ladder-${kind === "ranking" ? "ranking" : "changes"}-${today()}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function ratingTable(ratings, currentPlayer = null) {
@@ -1155,7 +1409,7 @@ function ratingTable(ratings, currentPlayer = null) {
           </div></th>
           <td role="cell" class="rating-score-cell"><strong class="rating-value">${player.matches ? `${Math.round(player.rating).toLocaleString("ko-KR")}<small class="rating-mobile-only">점</small>` : "—"}</strong>
             <small class="meta rating-desktop-only">${placement}</small></td>
-          <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span></td>
+          <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span>${player.clutchWins + player.clutchLosses ? `<small class="meta rating-clutch">클러치 ${player.clutchWins}승 ${player.clutchLosses}패</small>` : ""}</td>
           ${Object.entries(sides).map(([side, summary]) => `<td role="cell" class="rating-side-cell rating-side-${side}">
             <span class="rating-mobile-only" aria-hidden="true">${sideLabels[side]} </span>${summary.total ?
               `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "무승부만" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span class="meta"><span class="rating-desktop-only">—</span><span class="rating-mobile-only">기록 없음</span></span>'}</td>`).join("")}
@@ -1260,14 +1514,18 @@ function scorePayload(form, participant = false) {
   const b = Number(scoreB);
   const high = Math.max(a, b);
   const low = Math.min(a, b);
-  const isSet = (high === 6 && low <= 4) || (high === 7 && [5, 6].includes(low)) || (a === 5 && b === 5);
-  const checked = form.has("timed");
-  if (participant && checked && high > 5) throw new Error("시간 종료는 양 팀이 5게임 이하일 때 선택하세요.");
-  const timed = high <= 5 && (checked || (!participant && !isSet));
-  if (!Number.isInteger(a) || !Number.isInteger(b) || low < 0 || (!isSet && !timed)) {
-    throw new Error("6:0~6:4, 7:5, 7:6, 5:5 또는 양 팀이 5게임 이하인 시간 종료 스코어를 입력하세요.");
+  if (high === 7) throw new Error("7:5, 7:6은 6:5로 입력하고 타이브레이크 진 팀 포인트를 적어 주세요.");
+  let tiebreak = null;
+  if (high === 6 && low === 5) {
+    const points = String(form.get("tiebreak") ?? "").trim();
+    if (!points) throw new Error("6:5는 타이브레이크 진 팀 포인트를 입력하세요.");
+    tiebreak = Number(points);
+    if (!Number.isInteger(tiebreak) || tiebreak < 0 || tiebreak > 30) throw new Error("타이브레이크 포인트는 0에서 30 사이로 입력하세요.");
   }
-  return { score_a: a, score_b: b, timed };
+  if (!scoreKind(a, b, tiebreak)) {
+    throw new Error("6:0~6:4, 6:5(타이브레이크), 5:5, 양 팀 5게임 이하 스코어만 저장할 수 있어요.");
+  }
+  return { score_a: a, score_b: b, tiebreak_points: tiebreak };
 }
 
 function schedulePayload(form) {
@@ -1460,6 +1718,7 @@ root.addEventListener("change", event => {
   }
   if (event.target.name === "kind" && event.target.form?.dataset.action === "player") {
     event.target.form.querySelector("[data-club-role]").hidden = event.target.value === "guest";
+    event.target.form.querySelector("[data-guest-start]").hidden = event.target.value !== "guest";
     return;
   }
   if (event.target.id !== "meeting-select") return;
@@ -1471,6 +1730,16 @@ root.addEventListener("change", event => {
 
 root.addEventListener("input", event => {
   const field = event.target;
+  if (field.matches("[data-score-input]")) {
+    const form = field.form;
+    const value = name => form.elements.namedItem(name).value === "" ? null : Number(form.elements.namedItem(name).value);
+    const [a, b] = [value("a"), value("b")];
+    const tiebreak = form.querySelector("[data-score-tiebreak]");
+    tiebreak.hidden = !(Math.max(a, b) === 6 && Math.min(a, b) === 5);
+    if (tiebreak.hidden) tiebreak.querySelector("input").value = "";
+    form.querySelector("[data-score-hint]").textContent = scoreHint(a, b);
+    return;
+  }
   if (field.name !== "schedule" || !scheduleDraft?.importText || field.form?.dataset.id !== scheduleDraft.meetingId) return;
   const save = root.querySelector('[data-action="save-schedule"] button');
   if (save) save.disabled = field.value.trim() !== scheduleDraft.importText;
@@ -1545,7 +1814,7 @@ root.addEventListener("submit", event => {
       await api("/rest/v1/rpc/ladder_submit_public_score", {
         method: "POST", auth: false, body: {
           p_match: id, p_lineup: matchPositions.map(([key]) => match[key]),
-          p_score_a: score.score_a, p_score_b: score.score_b, p_timed: score.timed
+          p_score_a: score.score_a, p_score_b: score.score_b, p_tiebreak: score.tiebreak_points
         }
       });
       await load();
@@ -1563,8 +1832,9 @@ root.addEventListener("submit", event => {
       const meeting = data.meetings.find(item => item.id === id);
       const rounds = Number(text("rounds"));
       const mode = text("mode");
-      const matches = generateSchedule(meeting, rounds, mode);
-      scheduleDraft = { meetingId: id, rounds, mode, matches, snapshot: scheduleSnapshot(meeting) };
+      const style = text("style") === "mix" ? "mix" : "close";
+      const matches = generateSchedule(meeting, rounds, mode, style);
+      scheduleDraft = { meetingId: id, rounds, mode, style, matches, snapshot: scheduleSnapshot(meeting) };
       render();
       return;
     }
@@ -1589,6 +1859,8 @@ root.addEventListener("submit", event => {
     if (action === "player") {
       const kind = text("kind");
       const player = { nickname: text("nickname"), kind, note: text("note") };
+      const similar = kind === "guest" ? calculateRatings().find(item => item.id === text("similar_member")) : null;
+      if (similar?.matches) player.start_rating = Math.round(similar.rating);
       const role = kind === "member" ? clubRole() : null;
       if (role) player.club_role = role;
       const players = await adminRecords("players", "nickname.asc");
@@ -1744,6 +2016,25 @@ root.addEventListener("click", event => {
     showRatingGuests = mode === "include";
     render();
     root.querySelector(`[data-rating-guests="${mode}"]`)?.focus();
+    return;
+  }
+  const boardButton = event.target.closest("[data-profile-ranking-board], [data-rating-board]");
+  if (boardButton) {
+    const dialog = boardButton.closest("#player-profile");
+    if (dialog) {
+      rankingBoard = boardButton.dataset.profileRankingBoard;
+      showPublicRanking(dialog);
+      dialog.querySelector(`[data-profile-ranking-board="${rankingBoard}"]`)?.focus({preventScroll:true});
+    } else {
+      adminRankingBoard = boardButton.dataset.ratingBoard;
+      render();
+      root.querySelector(`[data-rating-board="${adminRankingBoard}"]`)?.focus();
+    }
+    return;
+  }
+  const csvButton = event.target.closest("[data-csv]");
+  if (csvButton) {
+    downloadCsv(csvButton.dataset.csv);
     return;
   }
   const sortButton = event.target.closest("[data-rating-sort]");
@@ -1940,7 +2231,7 @@ root.addEventListener("click", event => {
       await update("meetings", id, { closed: true });
     }
     if (click === "cancel-match") await update("matches", id, { canceled: true });
-    if (click === "clear-score") await update("matches", id, { score_a: null, score_b: null, timed: false });
+    if (click === "clear-score") await update("matches", id, { score_a: null, score_b: null, tiebreak_points: null });
     await load();
   }, "처리했습니다.");
 });
