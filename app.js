@@ -940,7 +940,7 @@ function showPlayerProfile() {
     </div>`;
   if (!dialog.open) dialog.showModal();
   const trendLine = dialog.querySelector(".rating-spark .trend-line");
-  if (trendLine) trendLine.style.setProperty("--len", Math.ceil(trendLine.getTotalLength()));
+  if (trendLine) trendLine.style.setProperty("--len", `${Math.ceil(trendLine.getTotalLength())}px`);
 }
 
 function ratingTrend(values) {
