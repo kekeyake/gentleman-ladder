@@ -18,6 +18,20 @@ try {
 }
 let selected = params.get("meeting");
 let selectedRound = null;
+const adminMenus = [
+  ["meeting", "모임"],
+  ["players", "선수"],
+  ["records", "기록"],
+  ["club", "클럽 운영"]
+];
+const meetingTabs = [
+  ["schedule", "일정"],
+  ["roster", "참가 명단"],
+  ["matches", "대진"]
+];
+let adminMenu = "meeting";
+let meetingTab = "matches";
+let creatingMeeting = false;
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 let noticeTimeout;
@@ -370,7 +384,7 @@ function entryCans(entry) {
 }
 
 function entryAmount(entry) {
-  return entry.boxes ? `${entry.boxes}박스(${entry.boxes * cansPerBox}캔)` : `낱개 ${entry.cans}캔`;
+  return entry.boxes ? `박스 ${entry.boxes}개(${entry.boxes * cansPerBox}캔)` : `낱개 ${entry.cans}캔`;
 }
 
 function stampText(value) {
@@ -386,7 +400,7 @@ function ballEntryFields(entry = {}) {
   return `<label class="field">날짜<input type="date" name="purchased_on" value="${escapeHtml(entry.purchased_on ?? today())}" required></label>
     <label class="field">구분<select name="unit">
       <option value="boxes"${unit === "boxes" ? " selected" : ""}>박스 구매</option>
-      <option value="cans"${unit === "cans" ? " selected" : ""}>낱개 캔</option>
+      <option value="cans"${unit === "cans" ? " selected" : ""}>낱개 구매</option>
     </select></label>
     <label class="field">수량<input type="number" name="count" min="1" max="500" value="${count}" inputmode="numeric" required></label>
     <label class="field ball-entry-note">메모<input name="note" maxlength="100" value="${escapeHtml(entry.note ?? "")}" placeholder="예: 기존 재고, 대회 남은 공"></label>`;
@@ -418,7 +432,7 @@ function ballStockPanel() {
     ? `<p class="ball-stock-total${low ? " low" : ""}"><strong>${remaining}캔</strong> 남음</p>
       <p class="meta">${stock.startDate}부터 입고 ${stock.purchased}캔, 사용 ${stock.used}캔. 오늘까지 열린 모임만 사용량에 넣습니다.</p>
       ${low ? '<p class="ball-stock-warning">다음 모임 전에 박스 구매가 필요합니다.</p>' : ""}`
-    : '<p class="meta">첫 재고 기록일부터 모임별 사용량을 빼서 재고를 계산합니다. 이미 있는 공은 낱개 캔으로 기록하세요.</p>';
+    : '<p class="meta">첫 재고 기록일부터 모임별 사용량을 빼서 재고를 계산합니다. 이미 있는 공은 낱개 구매로 넣고 메모에 기존 재고라고 남기세요.</p>';
   const list = balls.purchases.length ? `<details class="ball-purchases"><summary>재고 기록 ${balls.purchases.length}건</summary>
     <ul class="list ball-entries">${balls.purchases.map(ballEntryRow).join("")}</ul></details>` : "";
   return `<section class="panel stack" id="ball-stock"><h2>캔볼 재고</h2>${summary}
@@ -787,7 +801,9 @@ function playerListItem(player) {
 }
 
 function meetingPanel() {
-  return `<section class="panel"><h2>새 모임</h2><form data-action="meeting" class="stack">
+  return `<section class="panel" id="new-meeting"><div class="row"><h3>새 모임</h3>
+    ${data.meetings.length ? '<button type="button" class="secondary" data-click="cancel-new-meeting">취소</button>' : ""}</div>
+    <form data-action="meeting" class="stack">
     <div class="grid">
       <label class="field">날짜<input type="date" name="date" value="${today()}" required></label>
       <label class="field">장소<input name="venue" value="학익배수지" maxlength="100" required></label>
@@ -981,8 +997,8 @@ function ratingPanel() {
   const ratings = rankedRatings(calculateRatings(data), showRatingGuests);
   if (ratingSort === "wins") ratings.sort((a, b) => b.wins - a.wins);
   const sortButton = (mode, label) => `<button type="button" class="secondary" data-rating-sort="${mode}" aria-pressed="${ratingSort === mode}">${label}</button>`;
-  return `<details id="ratings-panel" class="panel rating-panel">
-    <summary>개인 레이팅</summary>
+  return `<section id="ratings-panel" class="panel rating-panel">
+    <h3>개인 레이팅</h3>
     <div class="row rating-toolbar">
       <p class="meta">래더 복식 기록으로 계산합니다.</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
@@ -995,7 +1011,7 @@ function ratingPanel() {
       </div>
     </div>
     ${ratings.length ? ratingTable(ratings) : `<p class="muted">${data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
-  </details>`;
+  </section>`;
 }
 
 function ratingTable(ratings, currentPlayer = null) {
@@ -1034,36 +1050,59 @@ function adminView() {
     <label class="field">이메일<input type="email" name="email" autocomplete="username" required></label>
     <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
     <button>로그인</button></form></section>`;
+  const title = adminMenus.find(([key]) => key === adminMenu)[1];
+  const nav = adminMenus.map(([key, label]) => `<button type="button" class="admin-nav-item" data-admin-menu="${key}"${key === adminMenu ? ' aria-current="page"' : ""}>${label}</button>`).join("");
+  const content = {
+    meeting: adminMeetingView,
+    players: playerPanel,
+    records: ratingPanel,
+    club: ballStockPanel
+  }[adminMenu]();
+  return `<div class="admin-shell">
+    <nav class="admin-nav" aria-label="관리 메뉴">${nav}</nav>
+    <div class="admin-content">
+      <div class="admin-head"><h2 id="admin-title" tabindex="-1">${title}</h2>
+        <button class="secondary" data-click="logout">로그아웃</button></div>
+      ${content}
+    </div>
+  </div>
+  <dialog id="player-profile" class="admin-profile" aria-labelledby="player-profile-title"></dialog>`;
+}
+
+function adminMeetingView() {
   const meeting = data.meetings.find(item => item.id === selected);
-  const canceled = Boolean(meeting?.cancellation_reason);
-  return `<div class="toolbar admin-toolbar"><button class="secondary" data-click="logout">로그아웃</button></div>
-    ${ratingPanel()}
-    <div class="split">${playerPanel()}${meetingPanel()}</div>
-    ${ballStockPanel()}
-    ${meeting ? `<section class="panel stack">${meetingSelector()}
+  if (!meeting || creatingMeeting) return meetingPanel();
+  const canceled = Boolean(meeting.cancellation_reason);
+  const tabs = meetingTabs.map(([key, label]) => `<button type="button" data-meeting-tab="${key}" aria-pressed="${key === meetingTab}">${label}</button>`).join("");
+  const canceledNotice = `<p class="muted">취소된 모임입니다. 일정 탭에서 취소 내용을 확인하세요.</p>`;
+  const body = {
+    schedule: () => `${meeting.closed ? "" : meetingEditForm(meeting)}${meetingManagement(meeting)}${ballUsagePanel(meeting, true)}`,
+    roster: () => canceled ? canceledNotice : rosterPanel(meeting) + fixedPairPanel(meeting),
+    matches: () => canceled ? canceledNotice : automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)
+  }[meetingTab]();
+  return `<section class="panel stack meeting-head">
+      <div class="meeting-head-select">${meetingSelector()}
+        <button type="button" class="secondary" data-click="new-meeting">새 모임</button></div>
       <div class="row">${meetingSchedule(meeting)}<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
       ${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
       ${canceled ? meetingCancellationNotice(meeting) : ""}
       <div class="meeting-actions" role="group" aria-label="모임 관리">
       <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
-      ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">조회 링크 복사</button>` : ""}
+      ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">링크 복사</button>` : ""}
       ${meeting.closed ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
-      </div>${meeting.closed ? "" : meetingEditForm(meeting)}
-      ${meetingManagement(meeting)}
-      ${ballUsagePanel(meeting, true)}
-    </section>${canceled ? "" : rosterPanel(meeting) + fixedPairPanel(meeting) + automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)}` : ""}
-    <dialog id="player-profile" class="admin-profile" aria-labelledby="player-profile-title"></dialog>`;
+      </div>
+    </section>
+    <div class="meeting-tabs" role="group" aria-label="모임 화면">${tabs}</div>
+    <div class="meeting-tab-body stack">${body}</div>`;
 }
 
 function render() {
   const playerGroups = new Map([...root.querySelectorAll("[data-player-group]")].map(group => [group.id, group.open]));
-  const ratingsOpen = root.querySelector("#ratings-panel")?.open;
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
   for (const group of root.querySelectorAll("[data-player-group]")) {
     if (playerGroups.has(group.id)) group.open = playerGroups.get(group.id);
   }
-  if (ratingsOpen && session) root.querySelector("#ratings-panel").open = true;
 }
 
 async function run(button, action, success) {
@@ -1462,7 +1501,7 @@ root.addEventListener("submit", event => {
       const count = Number(text("count"));
       const unit = text("unit") === "cans" ? "cans" : "boxes";
       if (unit === "boxes" && (!Number.isInteger(count) || count < 1 || count > 20)) throw new Error("박스는 1에서 20 사이로 입력하세요.");
-      if (unit === "cans" && (!Number.isInteger(count) || count < 1 || count > 500)) throw new Error("낱개 캔은 1에서 500 사이로 입력하세요.");
+      if (unit === "cans" && (!Number.isInteger(count) || count < 1 || count > 500)) throw new Error("낱개 구매는 1에서 500캔 사이로 입력하세요.");
       const entry = {
         purchased_on: text("purchased_on"),
         boxes: unit === "boxes" ? count : null,
@@ -1482,6 +1521,8 @@ root.addEventListener("submit", event => {
       });
       selected = meeting.id;
       selectedRound = null;
+      creatingMeeting = false;
+      meetingTab = "roster";
     }
     if (action === "edit-meeting") await update("meetings", id, schedulePayload(form));
     if (action === "roster") {
@@ -1529,6 +1570,22 @@ root.addEventListener("click", event => {
     }
     return;
   }
+  const menuButton = event.target.closest("[data-admin-menu]");
+  if (menuButton) {
+    adminMenu = menuButton.dataset.adminMenu;
+    creatingMeeting = false;
+    render();
+    window.scrollTo({ top: 0 });
+    root.querySelector("#admin-title")?.focus({ preventScroll: true });
+    return;
+  }
+  const tabButton = event.target.closest("[data-meeting-tab]");
+  if (tabButton) {
+    meetingTab = tabButton.dataset.meetingTab;
+    render();
+    root.querySelector(`[data-meeting-tab="${meetingTab}"]`)?.focus();
+    return;
+  }
   const guestButton = event.target.closest("[data-rating-guests]");
   if (guestButton) {
     const mode = guestButton.dataset.ratingGuests;
@@ -1570,6 +1627,9 @@ root.addEventListener("click", event => {
       root.querySelector("#player-profile").close();
       selected = match.meeting_id;
       selectedRound = match.round;
+      adminMenu = "meeting";
+      meetingTab = "matches";
+      creatingMeeting = false;
       correctionMatchId = match.id;
       render();
       const card = document.getElementById("match-" + match.id);
@@ -1635,6 +1695,12 @@ root.addEventListener("click", event => {
     return;
   }
 
+  if (click === "new-meeting" || click === "cancel-new-meeting") {
+    creatingMeeting = click === "new-meeting";
+    render();
+    root.querySelector(creatingMeeting ? '#new-meeting [name="date"]' : "#meeting-select")?.focus();
+    return;
+  }
   if (click === "cancel-player-review") {
     registrationReview = undefined;
     render();
