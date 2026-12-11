@@ -901,7 +901,7 @@ function showPlayerProfile() {
       <section class="player-rating-summary" aria-label="선수 레이팅 요약">
         <dl class="profile-ranking player-rating-metrics">
           <div><dt>${rankLabel}</dt><dd><span class="rating-figure"><strong>${rank ?? "—"}</strong>${rank ? `<span class="rating-unit">위</span>` : ""}</span></dd></div>
-          <div><dt>레이팅 점수</dt><dd><span class="rating-figure"><strong>${ratingValue ?? "—"}</strong>${ratingValue ? `<span class="rating-unit">점</span>` : ""}</span>
+          <div><dt>레이팅 점수</dt><dd><span class="rating-figure"><strong${trend ? ` data-count-from="${Math.round(playerRating.start)}" data-count-to="${Math.round(playerRating.rating)}"` : ""}>${ratingValue ?? "—"}</strong>${ratingValue ? `<span class="rating-unit">점</span>` : ""}</span>
             ${ratingValue && !placed ? `<span class="badge">배치 ${playerRating.matches}/${placementMatches}</span>` : ""}</dd></div>
         </dl>
         ${trend ? `<div class="rating-trend">${trend}<p class="meta">최근 ${recent.length}경기 ${deltaChip(recent.reduce((sum, item) => sum + item.delta, 0))}</p></div>` : ""}
@@ -939,12 +939,13 @@ function showPlayerProfile() {
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
     </div>`;
   if (!dialog.open) dialog.showModal();
-  const trendLine = dialog.querySelector(".rating-spark .trend-line");
-  if (trendLine) trendLine.style.setProperty("--len", `${Math.ceil(trendLine.getTotalLength())}px`);
+  playRatingTrend(dialog);
 }
 
+let trendId = 0;
+
 function ratingTrend(values) {
-  const width = 320, height = 112, padX = 10, top = 22, bottom = 16;
+  const width = 320, height = 112, padX = 10, top = 24, bottom = 16;
   const min = Math.min(...values, 1000), max = Math.max(...values, 1000);
   const span = Math.max(max - min, 40);
   const mid = (min + max) / 2;
@@ -952,27 +953,75 @@ function ratingTrend(values) {
   const x = index => padX + index * (width - padX * 2) / (values.length - 1);
   const y = value => top + (1 - (value - low) / (high - low)) * (height - top - bottom);
   const points = values.map((value, index) => [x(index), y(value)]);
+  const lengths = [0];
+  for (let index = 1; index < points.length; index++) {
+    lengths.push(lengths.at(-1) + Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]));
+  }
+  const total = lengths.at(-1) || 1;
   const line = points.map(([px, py], index) => `${index ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
   const area = `${line} L${points.at(-1)[0].toFixed(1)},${height - bottom} L${points[0][0].toFixed(1)},${height - bottom} Z`;
   const base = y(1000);
   const [lastX, lastY] = points.at(-1);
   const first = Math.round(values[0]), last = Math.round(values.at(-1));
-  const label = (px, py, text, anchor) => `<text x="${px}" y="${Math.max(12, py - 8).toFixed(1)}" text-anchor="${anchor}">${text}</text>`;
+  const peakIndex = values.indexOf(Math.max(...values));
+  const id = ++trendId;
   const dots = points.slice(1, -1).map(([px, py], index) =>
-    `<circle class="trend-dot ${values[index + 1] >= values[index] ? "up" : "down"}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.6" style="--i:${index}"/>`).join("");
-  return `<svg class="rating-spark animate" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점">
-    <defs><linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
-    </linearGradient></defs>
+    `<circle class="trend-dot ${values[index + 1] >= values[index] ? "up" : "down"}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" data-at="${(lengths[index + 1] / total).toFixed(4)}"/>`).join("");
+  const peak = peakIndex > 0 && peakIndex < values.length - 1 && values[peakIndex] > last
+    ? `<text class="trend-peak" x="${points[peakIndex][0].toFixed(1)}" y="${Math.max(10, points[peakIndex][1] - 8).toFixed(1)}" text-anchor="middle">최고 ${Math.round(values[peakIndex]).toLocaleString("ko-KR")}</text>` : "";
+  return `<svg class="rating-spark" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점" data-trend>
+    <defs>
+      <linearGradient id="trend-fill-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+      </linearGradient>
+      <clipPath id="trend-clip-${id}"><rect class="trend-reveal" x="0" y="0" width="${width}" height="${height}"/></clipPath>
+    </defs>
     <line class="trend-base" x1="${padX}" x2="${width - padX}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}"/>
     <text class="trend-base-label" x="${width - padX}" y="${(base + 11).toFixed(1)}" text-anchor="end">1000</text>
-    <path class="trend-area" d="${area}" fill="url(#trend-fill)"/>
+    <path class="trend-area" d="${area}" fill="url(#trend-fill-${id})" clip-path="url(#trend-clip-${id})"/>
     <path class="trend-line" d="${line}"/>
     ${dots}
-    <g class="trend-labels">${label(lastX, lastY, last, "end")}</g>
-    <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4"/>
+    ${peak}
+    <text class="trend-now-label" x="${lastX.toFixed(1)}" y="${Math.max(12, lastY - 10).toFixed(1)}" text-anchor="end">${last.toLocaleString("ko-KR")}</text>
+    <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
     <circle class="trend-now" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
+    <circle class="trend-head" cx="${points[0][0].toFixed(1)}" cy="${points[0][1].toFixed(1)}" r="5"/>
   </svg>`;
+}
+
+// 프로필을 열 때마다 선이 그려지고, 점수가 함께 올라가고, 지나간 경기 점이 튀어나온다.
+function playRatingTrend(container) {
+  const svg = container.querySelector("[data-trend]");
+  if (!svg) return;
+  const line = svg.querySelector(".trend-line");
+  const head = svg.querySelector(".trend-head");
+  const reveal = svg.querySelector(".trend-reveal");
+  const dots = [...svg.querySelectorAll(".trend-dot")];
+  const counter = container.querySelector("[data-count-from]");
+  const from = Number(counter?.dataset.countFrom), to = Number(counter?.dataset.countTo);
+  const length = line.getTotalLength();
+  const width = Number(svg.viewBox.baseVal.width);
+  const duration = 1400, delay = 150;
+  const ease = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+  line.style.strokeDasharray = `${length}`;
+  svg.classList.remove("done");
+  let started = null;
+  const frame = now => {
+    if (!svg.isConnected) return;
+    started ??= now;
+    const progress = Math.min(1, Math.max(0, (now - started - delay) / duration));
+    const eased = ease(progress);
+    line.style.strokeDashoffset = `${length * (1 - eased)}`;
+    const point = line.getPointAtLength(length * eased);
+    head.setAttribute("cx", point.x);
+    head.setAttribute("cy", point.y);
+    reveal.setAttribute("width", Math.max(0, point.x));
+    for (const dot of dots) dot.classList.toggle("on", eased >= Number(dot.dataset.at));
+    if (counter && Number.isFinite(from)) counter.textContent = Math.round(from + (to - from) * eased).toLocaleString("ko-KR");
+    if (progress < 1) requestAnimationFrame(frame);
+    else svg.classList.add("done");
+  };
+  requestAnimationFrame(frame);
 }
 
 let rankingBoard = null;
