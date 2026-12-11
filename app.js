@@ -877,10 +877,19 @@ function showPlayerProfile() {
   const changeOf = row => matchChange(row.match, profilePlayer);
   const ladderChanges = playerHistory(data, profilePlayer, "ladder").map(changeOf).filter(Boolean).reverse();
   const recent = ladderChanges.slice(-5);
-  const trend = ladderChanges.length > 1 ? ratingTrend([playerRating.start, ...ladderChanges.map(item => item.rating)]) : "";
+  const trend = ladderChanges.length > 1 ? ratingTrend([playerRating.start, ...ladderChanges.map(item => item.rating)], !dialog.open) : "";
   const clutch = playerRating && playerRating.clutchWins + playerRating.clutchLosses
     ? `<p class="meta clutch-record">클러치 기록 · 타이브레이크 <strong>${playerRating.clutchWins}승 ${playerRating.clutchLosses}패</strong></p>` : "";
-  const changeLine = row => changeOf(row) ? `<p class="rating-reason">${changeOf(row).placementDone ? '<strong class="placement-done">배치 완료!</strong> ' : ""}${reasonHtml(changeOf(row).reason)}</p>` : "";
+  const changeLine = row => {
+    const change = changeOf(row);
+    if (!change) return "";
+    const [main, ...rest] = change.reason.split(" · ");
+    const tone = Math.round(change.delta) > 0 ? "up" : Math.round(change.delta) < 0 ? "down" : "flat";
+    return `<div class="rating-note ${tone}">
+      <strong class="rating-note-delta">${signed(change.delta)}</strong>
+      <p class="rating-note-text">${change.placementDone ? '<span class="placement-done">배치 완료</span>' : ""}<span>${escapeHtml(main)}</span>${rest.length ? `<span class="rating-note-sub">${escapeHtml(rest.join(" · "))}</span>` : ""}</p>
+    </div>`;
+  };
   const ratingScope = admin
     ? `전체 래더 복식 · 게스트 ${includeGuests ? "포함" : "제외"}`
     : "공개 래더 복식 · 클럽원 순위";
@@ -918,9 +927,9 @@ function showPlayerProfile() {
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
       <div class="profile-history-head"><h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
         ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만" : "전체 보기"}</button>` : ""}</div>
-      ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
+      ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match result-${row.outcome > 0 ? "win" : row.outcome < 0 ? "loss" : "draw"}"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
         <strong class="profile-opponents"><span class="profile-versus">vs</span> ${row.opponents.map(playerName).join(" · ")}</strong>
-        <div class="history-result profile-result">${historyResult(row)}${changeOf(row) ? deltaChip(changeOf(row).delta) : ""}</div>
+        <div class="history-result profile-result">${historyResult(row)}</div>
         ${changeLine(row)}
         <div class="meta profile-match-meta">
           <span class="profile-match-date">${row.match.mode === "ladder" ? "래더" : "일반"} · ${escapeHtml(row.meeting.meeting_date)}</span>
@@ -932,19 +941,36 @@ function showPlayerProfile() {
   if (!dialog.open) dialog.showModal();
 }
 
-function ratingTrend(values) {
-  const width = 300, height = 56, pad = 4;
-  const min = Math.min(...values), max = Math.max(...values);
-  const span = Math.max(max - min, 1);
-  const points = values.map((value, index) => [
-    pad + index * (width - pad * 2) / (values.length - 1),
-    pad + (1 - (value - min) / span) * (height - pad * 2)
-  ]);
-  const path = points.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+function ratingTrend(values, animate) {
+  const width = 320, height = 112, padX = 10, top = 22, bottom = 16;
+  const min = Math.min(...values, 1000), max = Math.max(...values, 1000);
+  const span = Math.max(max - min, 40);
+  const mid = (min + max) / 2;
+  const low = mid - span / 2, high = mid + span / 2;
+  const x = index => padX + index * (width - padX * 2) / (values.length - 1);
+  const y = value => top + (1 - (value - low) / (high - low)) * (height - top - bottom);
+  const points = values.map((value, index) => [x(index), y(value)]);
+  const line = points.map(([px, py], index) => `${index ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+  const area = `${line} L${points.at(-1)[0].toFixed(1)},${height - bottom} L${points[0][0].toFixed(1)},${height - bottom} Z`;
+  const base = y(1000);
   const [lastX, lastY] = points.at(-1);
-  return `<svg class="rating-spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="레이팅 추이 ${Math.round(values[0])}점에서 ${Math.round(values.at(-1))}점">
-    <path d="${path}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    <circle cx="${lastX}" cy="${lastY}" r="3.5"/></svg>`;
+  const first = Math.round(values[0]), last = Math.round(values.at(-1));
+  const label = (px, py, text, anchor) => `<text x="${px}" y="${Math.max(12, py - 8).toFixed(1)}" text-anchor="${anchor}">${text}</text>`;
+  const dots = points.slice(1, -1).map(([px, py], index) =>
+    `<circle class="trend-dot ${values[index + 1] >= values[index] ? "up" : "down"}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.6" style="--i:${index}"/>`).join("");
+  return `<svg class="rating-spark${animate ? " animate" : ""}" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점">
+    <defs><linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+    </linearGradient></defs>
+    <line class="trend-base" x1="${padX}" x2="${width - padX}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}"/>
+    <text class="trend-base-label" x="${width - padX}" y="${(base + 11).toFixed(1)}" text-anchor="end">1000</text>
+    <path class="trend-area" d="${area}" fill="url(#trend-fill)"/>
+    <path class="trend-line" d="${line}" pathLength="1"/>
+    ${dots}
+    <g class="trend-labels">${label(lastX, lastY, last, "end")}</g>
+    <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4"/>
+    <circle class="trend-now" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
+  </svg>`;
 }
 
 let rankingBoard = null;
