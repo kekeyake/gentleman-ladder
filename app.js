@@ -877,7 +877,7 @@ function showPlayerProfile() {
   const changeOf = row => matchChange(row.match, profilePlayer);
   const ladderChanges = playerHistory(data, profilePlayer, "ladder").map(changeOf).filter(Boolean).reverse();
   const recent = ladderChanges.slice(-5);
-  const trend = ladderChanges.length > 1 ? ratingTrend([playerRating.start, ...ladderChanges.map(item => item.rating)], !dialog.open) : "";
+  const trend = ladderChanges.length > 1 ? ratingTrend([playerRating.start, ...ladderChanges.map(item => item.rating)]) : "";
   const clutch = playerRating && playerRating.clutchWins + playerRating.clutchLosses
     ? `<p class="meta clutch-record">클러치 기록 · 타이브레이크 <strong>${playerRating.clutchWins}승 ${playerRating.clutchLosses}패</strong></p>` : "";
   const changeLine = row => {
@@ -939,9 +939,11 @@ function showPlayerProfile() {
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
     </div>`;
   if (!dialog.open) dialog.showModal();
+  const trendLine = dialog.querySelector(".rating-spark .trend-line");
+  if (trendLine) trendLine.style.setProperty("--len", Math.ceil(trendLine.getTotalLength()));
 }
 
-function ratingTrend(values, animate) {
+function ratingTrend(values) {
   const width = 320, height = 112, padX = 10, top = 22, bottom = 16;
   const min = Math.min(...values, 1000), max = Math.max(...values, 1000);
   const span = Math.max(max - min, 40);
@@ -958,14 +960,14 @@ function ratingTrend(values, animate) {
   const label = (px, py, text, anchor) => `<text x="${px}" y="${Math.max(12, py - 8).toFixed(1)}" text-anchor="${anchor}">${text}</text>`;
   const dots = points.slice(1, -1).map(([px, py], index) =>
     `<circle class="trend-dot ${values[index + 1] >= values[index] ? "up" : "down"}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.6" style="--i:${index}"/>`).join("");
-  return `<svg class="rating-spark${animate ? " animate" : ""}" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점">
+  return `<svg class="rating-spark animate" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점">
     <defs><linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
     </linearGradient></defs>
     <line class="trend-base" x1="${padX}" x2="${width - padX}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}"/>
     <text class="trend-base-label" x="${width - padX}" y="${(base + 11).toFixed(1)}" text-anchor="end">1000</text>
     <path class="trend-area" d="${area}" fill="url(#trend-fill)"/>
-    <path class="trend-line" d="${line}" pathLength="1"/>
+    <path class="trend-line" d="${line}"/>
     ${dots}
     <g class="trend-labels">${label(lastX, lastY, last, "end")}</g>
     <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4"/>

@@ -996,7 +996,7 @@ button.cal-cell.is-selected::after { background: #fff; }
 .trend-dot.down { fill: #B4544C; }
 .trend-now { fill: currentColor; stroke: var(--paper); stroke-width: 2; }
 .trend-pulse { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
-.rating-spark.animate .trend-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trend-draw 1s cubic-bezier(.3, .7, .2, 1) .15s forwards; }
+.rating-spark.animate .trend-line { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: trend-draw 1.1s cubic-bezier(.3, .7, .2, 1) .15s forwards; }
 .rating-spark.animate .trend-area { opacity: 0; animation: trend-fade .5s ease-out .9s forwards; }
 .rating-spark.animate .trend-dot { opacity: 0; animation: trend-fade .25s ease-out calc(.25s + var(--i) * 40ms) forwards; }
 .rating-spark.animate .trend-labels, .rating-spark.animate .trend-now { opacity: 0; animation: trend-fade .3s ease-out 1.05s forwards; }
@@ -1004,7 +1004,8 @@ button.cal-cell.is-selected::after { background: #fff; }
 @keyframes trend-draw { to { stroke-dashoffset: 0; } }
 @keyframes trend-fade { to { opacity: 1; } }
 @keyframes trend-pulse { 0% { opacity: .55; transform: scale(1); } 100% { opacity: 0; transform: scale(3.2); } }
+/* 동작 줄이기 설정에서는 움직임 없이 차례로 나타나기만 한다 */
 @media (prefers-reduced-motion: reduce) {
-  .rating-spark.animate * { animation: none !important; opacity: 1 !important; stroke-dashoffset: 0 !important; }
-  .rating-spark.animate .trend-pulse { opacity: 0 !important; }
+  .rating-spark.animate .trend-line { stroke-dasharray: none; stroke-dashoffset: 0; opacity: 0; animation: trend-fade .6s ease-out .1s forwards; }
+  .rating-spark.animate .trend-pulse { animation: none; }
 }
