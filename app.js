@@ -32,6 +32,8 @@ const meetingTabs = [
 let adminMenu = "meeting";
 let meetingTab = "matches";
 let creatingMeeting = false;
+let publicSheet = null;
+let calendarMonth = null;
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 let noticeTimeout;
@@ -366,7 +368,7 @@ function ballUsagePanel(meeting, editable) {
           <button type="button" class="secondary" data-click="ball-adjust" data-id="${meeting.id}" data-court="${name}" data-delta="-1"${count === 0 ? " disabled" : ""} aria-label="${name} 캔볼 1캔 빼기">−</button>
           <button type="button" class="secondary" data-click="ball-adjust" data-id="${meeting.id}" data-court="${name}" data-delta="1" aria-label="${name} 캔볼 1캔 추가">+</button>
         </span>`
-      : `<button type="button" class="secondary ball-add" data-click="ball-add" data-id="${meeting.id}" data-court="${name}">새 공 1캔 추가</button>`;
+      : `<button type="button" class="secondary ball-add" data-click="ball-add" data-id="${meeting.id}" data-court="${name}" aria-label="${name} 새 공 1캔 추가">1캔 추가</button>`;
     return `<li class="ball-row"><strong>${name}</strong>${ballPips(count)}<span class="ball-count">${count}캔</span>${controls}</li>`;
   }).join("");
   const stockText = stock.startDate ? `남은 재고 ${remaining}캔` : "구매 기록이 아직 없습니다";
@@ -375,7 +377,10 @@ function ballUsagePanel(meeting, editable) {
     : editable
       ? '<p class="meta">코트마다 1캔이 기본으로 잡힙니다. 회원이 추가한 캔이 맞는지 확인한 뒤 모임을 마감하세요.</p>'
       : '<p class="meta">코트마다 1캔이 기본으로 잡혀 있습니다. 공이 넘어가 새 캔을 땄을 때만 눌러 주세요.</p>';
-  return `<details class="ball-usage"${editable && open ? " open" : ""}><summary>캔볼 ${meetingBallTotal(meeting)}캔 사용<span class="ball-stock-note${stock.startDate && remaining <= lowBallStock ? " low" : ""}">${stockText}</span></summary>
+  const summary = editable
+    ? `캔볼 ${meetingBallTotal(meeting)}캔 사용<span class="ball-stock-note${stock.startDate && remaining <= lowBallStock ? " low" : ""}">${stockText}</span>`
+    : open ? "새 공 추가" : `캔볼 ${meetingBallTotal(meeting)}캔 사용`;
+  return `<details class="ball-usage${editable ? "" : " is-public"}"${open ? " open" : ""}><summary>${summary}</summary>
     <ul class="ball-rows">${rows}</ul>${guide}</details>`;
 }
 
@@ -593,19 +598,133 @@ function meetingRoster(meeting) {
   </details>`;
 }
 
+const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+
+function dateParts(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return { year, month, day, weekday: weekdays[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
+}
+
+function meetingDateText(meeting) {
+  const { month, day, weekday } = dateParts(meeting.meeting_date);
+  return `${month}월 ${day}일 (${weekday})`;
+}
+
+function meetingTime(meeting) {
+  return `${meeting.starts_at.slice(0, 5)}–${meeting.ends_at.slice(0, 5)}`;
+}
+
+function usualMeetingTime() {
+  const counts = new Map();
+  for (const meeting of data.meetings) counts.set(meetingTime(meeting), (counts.get(meetingTime(meeting)) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+function meetingsByDate() {
+  return [...data.meetings].sort((a, b) => a.meeting_date.localeCompare(b.meeting_date) || a.starts_at.localeCompare(b.starts_at));
+}
+
+function publicMeetingBar(meeting) {
+  const ordered = meetingsByDate();
+  const index = ordered.findIndex(item => item.id === meeting.id);
+  const previous = ordered[index - 1];
+  const next = ordered[index + 1];
+  const time = meetingTime(meeting);
+  const status = meeting.cancellation_reason ? meetingCanceledBadge
+    : `<span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>`;
+  return `<div class="meeting-bar">
+      <button type="button" class="secondary meeting-step" data-meeting-step="${previous?.id ?? ""}" aria-label="이전 모임${previous ? " " + escapeHtml(meetingDateText(previous)) : ""}"${previous ? "" : " disabled"}>‹</button>
+      <button type="button" class="meeting-date" data-public-sheet="calendar" aria-label="모임 날짜 ${escapeHtml(meetingDateText(meeting))}, 달력에서 다른 모임 고르기">
+        <strong>${escapeHtml(meetingDateText(meeting))}</strong><span>${escapeHtml(meeting.venue)}</span>
+      </button>
+      <button type="button" class="secondary meeting-step" data-meeting-step="${next?.id ?? ""}" aria-label="다음 모임${next ? " " + escapeHtml(meetingDateText(next)) : ""}"${next ? "" : " disabled"}>›</button>
+    </div>
+    <div class="row meeting-status">${status}${time !== usualMeetingTime() ? `<span class="meeting-time">${escapeHtml(time)}</span>` : ""}</div>`;
+}
+
+function rosterPlayers(meeting) {
+  const matches = byMeeting(meeting.id);
+  const ids = meeting.roster ?? matches.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2]);
+  return [...new Set(ids)];
+}
+
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
-  if (meeting.cancellation_reason) return `<section class="panel stack">${meetingSelector()}
-    <div class="row">${meetingCanceledBadge}${meetingSchedule(meeting)}</div>
-    ${meetingCancellationNotice(meeting)}</section>`;
-  return `<section class="panel stack">${meetingSelector()}
-    <div class="row"><span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>
-      ${meetingSchedule(meeting)}</div>
-    ${meetingRoster(meeting)}
-    ${ballUsagePanel(meeting, false)}
+  const bar = publicMeetingBar(meeting);
+  const sheet = '<dialog id="public-sheet" class="public-sheet" aria-labelledby="public-sheet-title"></dialog>';
+  if (meeting.cancellation_reason) return `<section class="panel stack public-meeting">${bar}
+    ${meetingCancellationNotice(meeting)}</section>${sheet}`;
+  const ballButton = balls && !meeting.closed
+    ? `<button type="button" class="secondary" data-public-sheet="balls">새 공 추가</button>` : "";
+  return `<section class="panel stack public-meeting">${bar}
+      <div class="meeting-tools">
+        <button type="button" class="secondary" data-public-sheet="roster">참가 명단 ${rosterPlayers(meeting).length}명</button>
+        ${ballButton}
+      </div>
     </section>${matchList(meeting, false)}
+    ${sheet}
     <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
+}
+
+function sheetFrame(title, body) {
+  return `<div class="sheet-head"><h2 id="public-sheet-title" tabindex="-1">${title}</h2>
+    <button type="button" class="secondary profile-icon-button" data-sheet-close aria-label="${title} 닫기"><span aria-hidden="true">×</span></button></div>
+    <div class="sheet-body">${body}</div>`;
+}
+
+function calendarSheet() {
+  const meeting = data.meetings.find(item => item.id === selected);
+  const month = calendarMonth ?? (meeting?.meeting_date ?? today()).slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const byDate = new Map();
+  for (const item of meetingsByDate()) if (!byDate.has(item.meeting_date)) byDate.set(item.meeting_date, item);
+  const shift = delta => {
+    const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+  };
+  const cells = [];
+  for (let i = 0; i < first; i += 1) cells.push('<span class="cal-cell"></span>');
+  for (let day = 1; day <= days; day += 1) {
+    const date = `${month}-${String(day).padStart(2, "0")}`;
+    const item = byDate.get(date);
+    const classes = ["cal-cell", date === today() ? "is-today" : "", item?.id === selected ? "is-selected" : "", item?.cancellation_reason ? "is-canceled" : ""].filter(Boolean).join(" ");
+    cells.push(item
+      ? `<button type="button" class="${classes} has-meeting" data-calendar-pick="${item.id}" aria-label="${escapeHtml(meetingDateText(item))} ${escapeHtml(item.venue)}${item.cancellation_reason ? " 취소" : ""}"${item.id === selected ? ' aria-current="date"' : ""}>${day}</button>`
+      : `<span class="${classes}">${day}</span>`);
+  }
+  const monthMeetings = meetingsByDate().filter(item => item.meeting_date.startsWith(month));
+  return sheetFrame("모임 날짜", `<div class="cal-nav">
+      <button type="button" class="secondary meeting-step" data-calendar-month="${shift(-1)}" aria-label="이전 달">‹</button>
+      <strong>${year}년 ${monthNumber}월</strong>
+      <button type="button" class="secondary meeting-step" data-calendar-month="${shift(1)}" aria-label="다음 달">›</button></div>
+    <div class="cal-grid" role="group" aria-label="${year}년 ${monthNumber}월">
+      ${weekdays.map(day => `<span class="cal-weekday" aria-hidden="true">${day}</span>`).join("")}${cells.join("")}</div>
+    <p class="meta">${monthMeetings.length ? `이 달 모임 ${monthMeetings.length}회. 점이 있는 날짜를 누르세요.` : "이 달에는 공개된 모임이 없습니다."}</p>`);
+}
+
+function rosterSheet(meeting) {
+  const html = meetingRoster(meeting);
+  const list = html.slice(html.indexOf("</summary>") + "</summary>".length, html.lastIndexOf("</details>"));
+  return sheetFrame(`참가 명단 ${rosterPlayers(meeting).length}명`, list);
+}
+
+function ballSheet(meeting) {
+  const html = ballUsagePanel(meeting, false);
+  const body = html.slice(html.indexOf("</summary>") + "</summary>".length, html.lastIndexOf("</details>"));
+  return sheetFrame("새 공 추가", body);
+}
+
+function showPublicSheet() {
+  const dialog = root.querySelector("#public-sheet");
+  const meeting = data.meetings.find(item => item.id === selected);
+  if (!dialog || !publicSheet || !meeting) return;
+  dialog.innerHTML = publicSheet === "calendar" ? calendarSheet()
+    : publicSheet === "roster" ? rosterSheet(meeting) : ballSheet(meeting);
+  dialog.dataset.sheet = publicSheet;
+  if (!dialog.open) dialog.showModal();
 }
 
 function showPlayerProfile() {
@@ -1100,6 +1219,7 @@ function render() {
   const playerGroups = new Map([...root.querySelectorAll("[data-player-group]")].map(group => [group.id, group.open]));
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
+  if (!admin && publicSheet) showPublicSheet();
   for (const group of root.querySelectorAll("[data-player-group]")) {
     if (playerGroups.has(group.id)) group.open = playerGroups.get(group.id);
   }
@@ -1368,6 +1488,12 @@ function highlightCorrectionCard(event) {
 }
 
 root.addEventListener("focusin", highlightCorrectionCard);
+root.addEventListener("close", event => {
+  if (event.target.id === "public-sheet") {
+    publicSheet = null;
+    calendarMonth = null;
+  }
+}, true);
 
 root.addEventListener("submit", event => {
   event.preventDefault();
@@ -1568,6 +1694,32 @@ root.addEventListener("click", event => {
     for (const group of list.querySelectorAll("[data-round-group]")) {
       group.hidden = selectedRound !== null && Number(group.dataset.roundGroup) !== selectedRound;
     }
+    return;
+  }
+  const sheetButton = event.target.closest("[data-public-sheet], [data-sheet-close], [data-calendar-month], [data-calendar-pick], [data-meeting-step]");
+  if (sheetButton) {
+    const { publicSheet: sheet, calendarMonth: month, calendarPick: pick, meetingStep: step } = sheetButton.dataset;
+    if (sheetButton.hasAttribute("data-sheet-close")) {
+      root.querySelector("#public-sheet")?.close();
+      return;
+    }
+    if (pick || step) {
+      selected = pick || step;
+      selectedRound = null;
+      publicSheet = null;
+      calendarMonth = null;
+      root.querySelector("#public-sheet")?.close();
+      render();
+      root.querySelector(".meeting-date")?.focus();
+      return;
+    }
+    if (month) calendarMonth = month;
+    if (sheet) {
+      publicSheet = sheet;
+      calendarMonth = null;
+    }
+    showPublicSheet();
+    root.querySelector("#public-sheet-title")?.focus({ preventScroll: true });
     return;
   }
   const menuButton = event.target.closest("[data-admin-menu]");

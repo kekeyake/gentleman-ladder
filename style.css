@@ -861,3 +861,61 @@ body:has(.admin-nav) main { padding-top: 20px; }
   .meeting-actions { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
 }
 .admin-content, .meeting-tab-body { grid-template-columns: minmax(0, 1fr); }
+
+/* 회원 화면 캔볼: 코트 이름 · 공 아이콘 · 캔 수 · 추가 버튼을 한 줄로 */
+@media (max-width: 620px) {
+  .ball-usage.is-public .ball-row { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; }
+  .ball-usage.is-public .ball-row > * { grid-column: auto; grid-row: auto; }
+}
+.ball-usage.is-public .ball-add { padding-inline: 14px; }
+
+/* ───────── 회원 화면 상단: 날짜 이동 · 달력 · 명단/새 공 다이얼로그 ───────── */
+.public-meeting { gap: 10px; }
+.meeting-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
+.meeting-step { min-height: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
+.meeting-step:disabled { opacity: .35; }
+.meeting-date {
+  display: grid; justify-items: center; gap: 2px; min-height: 56px; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink);
+}
+.meeting-date strong { font-size: 1.15rem; letter-spacing: -.02em; }
+.meeting-date strong::after { content: " ▾"; font-size: .7rem; color: var(--muted); }
+.meeting-date span { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.meeting-date:hover:not(:disabled) { border-color: var(--primary); background: var(--paper); }
+.meeting-status { justify-content: center; gap: 8px; }
+.meeting-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.meeting-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+
+.public-sheet {
+  width: min(100% - 24px, 440px); max-height: min(86vh, 720px);
+  padding: 0; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--paper);
+}
+.public-sheet::backdrop { background: rgba(10, 12, 10, .45); }
+.sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.sheet-head h2 { margin: 0; font-size: 1.15rem; }
+.sheet-head h2:focus { outline: none; }
+.sheet-body { padding: 8px 16px 18px; }
+.sheet-body .meeting-roster-list { margin: 0; }
+@media (max-width: 620px) {
+  .public-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+}
+
+.cal-nav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; margin: 6px 0 10px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal-weekday { padding: 4px 0; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.cal-weekday:first-child { color: var(--error-ink); }
+.cal-cell { display: grid; place-items: center; aspect-ratio: 1; min-height: 40px; border-radius: 10px; color: #A3A9A5; font-variant-numeric: tabular-nums; }
+.cal-cell.is-today { box-shadow: inset 0 0 0 1px var(--control-line); }
+button.cal-cell { position: relative; min-height: 40px; padding: 0; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-weight: 800; }
+button.cal-cell::after { content: ""; position: absolute; bottom: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
+button.cal-cell.is-canceled { color: var(--muted); text-decoration: line-through; }
+button.cal-cell.is-canceled::after { background: var(--error-ink); }
+button.cal-cell.is-selected, button.cal-cell.is-selected:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.cal-cell.is-selected::after { background: #fff; }
+.sheet-body .ball-rows { margin-top: 4px; }
+@media (max-width: 620px) {
+  .sheet-body .ball-row { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; }
+  .sheet-body .ball-row > * { grid-column: auto; grid-row: auto; }
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.public-meeting .meeting-bar, .public-meeting .meeting-tools { width: 100%; max-width: 560px; margin-inline: auto; }
