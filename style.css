@@ -353,7 +353,8 @@ button:disabled { opacity: .55; cursor: wait; }
   border-color: var(--primary);
 }
 .round-group:not([hidden]) ~ .round-group:not([hidden]) { margin-top: 20px; }
-.round-group h3 { margin: 0; padding: 0 0 6px; border-bottom: 1px solid var(--line); font-size: .96rem; }
+.round-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
+.round-head h3 { margin: 0; font-size: .96rem; }
 .match {
   --court-accent: #536058;
   --court-wash: var(--surface-muted);
@@ -690,7 +691,7 @@ form > button:not(.secondary):only-of-type, .stack > button { min-width: 120px; 
 /* 목록 안 보조 동작은 소형으로 통일 */
 .player-list-actions button, .player-actions button, .player-role-form button,
 .meeting-actions button, .meeting-management button, .score-options button,
-.rating-refresh, .history-edit {
+.rating-refresh, .history-edit, .cancel-matches {
   min-height: var(--control-h-sm);
   padding: 0 12px;
   font-size: .875rem;

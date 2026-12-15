@@ -357,7 +357,7 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
         throw new Error("운영진이 참가자 점수 입력 SQL을 적용하면 사용할 수 있습니다.");
       }
       if (path.endsWith("/ladder_save_public_positions")) throw new Error("운영진이 리턴 자리 SQL을 적용하면 저장할 수 있습니다.");
-      if (path.endsWith("/ladder_cancel_match")) throw new Error("대진 취소 SQL을 먼저 적용하세요.");
+      if (/\/ladder_cancel_(match|round|all)$/.test(path)) throw new Error("대진 취소 SQL을 먼저 적용하세요.");
       if (path.endsWith("/ladder_manage_meeting")) throw new Error("모임 취소·삭제 SQL을 먼저 적용하세요.");
       throw new Error("DB 초기 설정이 필요합니다. Supabase에서 setup.sql을 실행하세요.");
     }
@@ -673,6 +673,10 @@ function scoreForm(match, participant = false) {
     <span class="score-team-name"><span class="meta">${label}</span><span class="score-players">${playerAt(key,first)}${playerAt(key,second)}</span></span>
     <input name="${key}" type="number" inputmode="numeric" min="0" max="6" required value="${score ?? ""}" data-score-input>
   </label>`;
+  const closed = data.meetings.find(item => item.id === match.meeting_id)?.closed;
+  const options = participant ? ""
+    : isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>`
+    : closed ? "" : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`;
   return `<form class="score-form" data-action="${participant ? "participant-score" : "score"}" data-id="${match.id}" novalidate>
     <div class="score-entry">
       ${team("a", "A팀", match.a1, match.a2, match.score_a)}
@@ -683,10 +687,15 @@ function scoreForm(match, participant = false) {
       <p class="meta score-hint" data-score-hint aria-live="polite"></p>
       <button class="score-save" type="submit">스코어 저장</button>
     </div>
-    <div class="score-options">
-      ${participant ? "" : isScored(match) ? `<button type="button" class="secondary" data-click="clear-score" data-id="${match.id}">스코어 삭제</button>` : `<button type="button" class="secondary" data-click="cancel-match" data-id="${match.id}">대진 취소</button>`}
-    </div>
+    ${options ? `<div class="score-options">${options}</div>` : ""}
   </form>`;
+}
+
+// 이 순서 취소는 스코어가 하나도 없는 순서에서만, 전체 취소는 스코어 없는 경기가 남아 있을 때만 쓴다.
+function cancelTargets(meeting, round = null) {
+  if (!meeting || meeting.closed) return [];
+  const matches = byMeeting(meeting.id).filter(match => round === null || match.round === round);
+  return round !== null && matches.some(isScored) ? [] : matches.filter(match => !isScored(match));
 }
 
 function matchList(meeting, editable) {
@@ -697,14 +706,16 @@ function matchList(meeting, editable) {
     rounds.get(match.round).push(match);
   }
   if (!rounds.has(selectedRound)) selectedRound = null;
-  return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2></div>
+  return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2>
+      ${editable && cancelTargets(meeting).length ? `<button type="button" class="secondary cancel-matches" data-click="cancel-all" data-id="${meeting.id}">대진 전체 취소</button>` : ""}</div>
     ${editable && matches.length ? matchCountSummary(meeting, matches, { id: "saved-match-counts" }) : ""}
     ${rounds.size ? `<div class="round-filters" role="group" aria-label="대진 순서">
       ${[null, ...rounds.keys()].map(round => `<button type="button" class="secondary" data-match-round="${round ?? ""}"
         aria-controls="match-rounds" aria-pressed="${selectedRound === round}">${round === null ? "전체" : `${round}순서`}</button>`).join("")}
     </div>` : ""}
     <div id="match-rounds">${[...rounds].map(([round, group]) => `<section class="round-group" data-round-group="${round}"${selectedRound !== null && selectedRound !== round ? " hidden" : ""}>
-      <h3>${round}순서</h3>
+      <div class="round-head"><h3>${round}순서</h3>
+        ${editable && cancelTargets(meeting, round).length ? `<button type="button" class="secondary cancel-matches" data-click="cancel-round" data-id="${meeting.id}" data-round="${round}" aria-label="이 순서 취소 (${round}순서)">이 순서 취소</button>` : ""}</div>
       ${group.map(match => matchCard(match, meeting, editable)).join("")}
     </section>`).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</div></section>`;
 }
@@ -1621,6 +1632,43 @@ async function run(button, action, success) {
   }
 }
 
+// 취소하면 DB가 스코어 있는 마지막 순서 뒤의 번호를 빈틈없이 다시 매긴다.
+function cancelMatches(button, click, id, round) {
+  const findTargets = () => {
+    if (click === "cancel-match") {
+      const match = data.matches.find(item => item.id === id && !item.canceled && !isScored(item));
+      return match && !data.meetings.find(item => item.id === match.meeting_id)?.closed ? [match] : [];
+    }
+    return cancelTargets(data.meetings.find(item => item.id === id), click === "cancel-round" ? round : null);
+  };
+  const snapshot = matches => JSON.stringify(matches.map(match =>
+    [match.id, match.round, match.court, ...matchPositions.map(([key]) => match[key])]).sort());
+  const targets = findTargets();
+  const question = {
+    "cancel-match": "이 대진을 취소할까요?",
+    "cancel-round": `${round}순서의 ${targets.length}경기를 모두 취소할까요?`,
+    "cancel-all": `스코어가 없는 ${targets.length}경기를 모두 취소할까요?\n스코어가 입력된 경기는 남습니다.`
+  }[click];
+  const renumbering = click === "cancel-all" ? "" : "\n빈 순서가 있으면 뒤 순서의 번호가 앞당겨질 수 있습니다.";
+  if (!window.confirm(question + renumbering)) return;
+  run(button, async () => {
+    // 그 사이 번호가 바뀌면 다른 순서를 취소할 수 있어, 최신 대진이 확인한 내용과 같을 때만 진행한다.
+    await load();
+    if (!targets.length || snapshot(findTargets()) !== snapshot(targets)) {
+      throw new Error("대진이 변경되었습니다. 바뀐 대진을 확인하고 다시 시도하세요.");
+    }
+    const [name, body] = {
+      "cancel-match": ["ladder_cancel_match", { p_match: id, p_round: targets[0].round, p_lineup: matchPositions.map(([key]) => targets[0][key]) }],
+      "cancel-round": ["ladder_cancel_round", { p_meeting: id, p_round: round }],
+      "cancel-all": ["ladder_cancel_all", { p_meeting: id }]
+    }[click];
+    const result = await api(`/rest/v1/rpc/${name}`, { method: "POST", body });
+    selectedRound = null;
+    await load();
+    message(click === "cancel-all" ? `${Number(result)}경기를 취소했습니다.` : "대진을 취소했습니다.");
+  });
+}
+
 async function manageMeeting(id, action, reason = null) {
   await api("/rest/v1/rpc/ladder_manage_meeting", {
     method: "POST", body: { p_meeting: id, p_action: action, p_reason: reason }
@@ -2335,12 +2383,9 @@ root.addEventListener("click", event => {
     const detail = meeting.courts.map(court => `${court} ${courtBallCount(meeting, court)}캔`).join(", ");
     if (!window.confirm(`캔볼 사용량을 ${meetingBallTotal(meeting)}캔(${detail})으로 확정하고 모임을 마감할까요?`)) return;
   }
-  const canceling = click === "cancel-match" ? data.matches.find(match => match.id === id && !match.canceled) : null;
-  const emptiesRound = canceling && !byMeeting(canceling.meeting_id).some(match => match.id !== id && match.round === canceling.round);
-  if (click === "cancel-match") {
-    const later = emptiesRound ? byMeeting(canceling.meeting_id).filter(match => match.round > canceling.round) : [];
-    const shifts = later.length > 0 && !later.some(isScored);
-    if (!window.confirm(`이 대진을 취소할까요?${shifts ? `\n${canceling.round}순서에 남는 경기가 없어, 가능하면 뒤 순서를 한 칸씩 앞당깁니다.` : ""}`)) return;
+  if (["cancel-match", "cancel-round", "cancel-all"].includes(click)) {
+    cancelMatches(button, click, id, Number(button.dataset.round));
+    return;
   }
   if (click === "clear-score" && !window.confirm("이 스코어를 삭제할까요?")) return;
   run(button, async () => {
@@ -2361,16 +2406,6 @@ root.addEventListener("click", event => {
         throw new Error("경기 결과를 모두 저장하고 미진행 대진은 취소한 뒤 마감하세요.");
       }
       await update("meetings", id, { closed: true });
-    }
-    if (click === "cancel-match") {
-      if (!canceling) throw new Error("기록이 변경되었습니다. 새로고침하고 다시 시도하세요.");
-      await api("/rest/v1/rpc/ladder_cancel_match", {
-        method: "POST", body: {
-          p_match: id, p_round: canceling.round, p_lineup: matchPositions.map(([key]) => canceling[key])
-        }
-      });
-      // 번호가 바뀔 수 있으므로 순서 필터를 풀어 전체 대진을 보여준다.
-      if (emptiesRound) selectedRound = null;
     }
     if (click === "clear-score") await update("matches", id, { score_a: null, score_b: null, tiebreak_points: null });
     await load();
