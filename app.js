@@ -138,6 +138,8 @@ function scheduleSnapshot(meeting) {
   ]);
 }
 
+const closeMatchLimit = 150;
+
 function generateSchedule(meeting, rounds, mode, style = "close") {
   const firstRound = nextRound(meeting.id);
   if (!Number.isInteger(rounds) || rounds < 1 || firstRound + rounds > 100) {
@@ -188,20 +190,25 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
     increment(allPartners, key(match.b1, match.b2));
     for (const first of [match.a1, match.a2]) for (const second of [match.b1, match.b2]) increment(allOpponents, key(first, second));
   }
-  // 접전 위주: 팀 평균 차이를 가장 줄인다. 골고루 섞기: 같은 파트너·상대 반복을 더 강하게 피한다.
+  // 접전 위주: 팀 평균 차이의 150점 초과분 → 같은 날 파트너 중복 → 나머지 비용 순으로 비교한다.
+  // 골고루 섞기: 모든 기준을 한 비용으로 합치고, 같은 파트너·상대 반복을 더 강하게 피한다.
   const weights = style === "mix"
     ? { balance: 0.25, today: 1.5, history: 1 }
     : { balance: 1, today: 1, history: 0.3 };
   const fixedKeys = new Set(pairs.map(pair => key(...pair)));
   function roundCost(matchups) {
+    let excess = 0;
+    let repeats = 0;
     let cost = 0;
     for (const [teamA, teamB] of matchups) {
       const average = team => (rating(team[0]) + rating(team[1])) / 2;
-      cost += weights.balance * Math.abs(average(teamA) - average(teamB)) / 10;
+      const gap = Math.abs(average(teamA) - average(teamB));
+      excess += Math.max(0, gap - closeMatchLimit);
+      cost += weights.balance * gap / 10;
       for (const team of [teamA, teamB]) {
         const pair = key(...team);
         if (fixedKeys.has(pair)) continue;
-        cost += weights.today * 50 * count(partners, pair);
+        repeats += count(partners, pair);
         cost += weights.today * (lastPartners.has(pair) ? 6 : 0);
         cost += weights.history * 2 * count(allPartners, pair);
       }
@@ -210,7 +217,11 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
         cost += weights.history * 0.5 * count(allOpponents, key(first, second));
       }
     }
-    return cost;
+    return style === "mix" ? [cost + weights.today * 50 * repeats] : [excess, repeats, cost];
+  }
+  function isLower(next, current) {
+    const index = next.findIndex((value, i) => Math.abs(value - current[i]) > 1e-9);
+    return index >= 0 && next[index] < current[index];
   }
   const shuffle = items => {
     const copy = [...items];
@@ -257,7 +268,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
       const matchups = [];
       for (let index = 0; index < shuffled.length; index += 2) matchups.push([shuffled[index], shuffled[index + 1]]);
       const cost = roundCost(matchups);
-      if (!best || cost < best.cost) best = { cost, matchups };
+      if (!best || isLower(cost, best.cost)) best = { cost, matchups };
     }
     // 무작위 탐색 뒤, 고정 페어가 아닌 두 선수를 맞바꿔 더 나아지면 받아들인다.
     const movable = new Set(available);
@@ -273,7 +284,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
           const next = best.matchups.map(matchup => matchup.map(team => [...team]));
           [next[m1][t1][p1], next[m2][t2][p2]] = [next[m2][t2][p2], next[m1][t1][p1]];
           const cost = roundCost(next);
-          if (cost < best.cost - 1e-9) { best = { cost, matchups: next }; improved = true; }
+          if (isLower(cost, best.cost)) { best = { cost, matchups: next }; improved = true; }
         }
       }
     }
@@ -1361,7 +1372,7 @@ function automaticSchedulePanel(meeting) {
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
-      <p class="meta">접전 위주는 팀 평균 점수를 비슷하게 맞추고, 골고루 섞기는 같은 파트너·상대를 더 피해요. 두 방식 모두 같은 날 같은 파트너는 한 번만 묶어요.</p>
+      <p class="meta">접전 위주는 팀 평균 차이를 되도록 ${closeMatchLimit}점 이내로 맞추고, 그 안에서 같은 날 같은 파트너를 피해요. 골고루 섞기는 점수 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
       <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
     </form>` : ""}
