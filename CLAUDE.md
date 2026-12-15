@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 Claude(Claude Code, claude.ai)가 이 저장소에서 작업할 때 읽는 작업 지침입니다.
 서비스 소개, 화면 기능, 레이팅 방식은 `README.md`를 먼저 읽으세요.
 이 파일은 공개 저장소에 있으므로 비밀번호, 키, 개인정보, 내부 운영 메모를 적지 않습니다.
@@ -9,12 +11,35 @@ Claude(Claude Code, claude.ai)가 이 저장소에서 작업할 때 읽는 작�
 - 회원은 코트 옆에서 휴대폰으로 봅니다. 야외 햇빛, 한 손 조작, 짧은 확인 시간을 전제로 설계합니다.
 - 운영진도 주로 휴대폰으로 모임을 운영합니다.
 
+## 실행과 확인
+
+빌드, 린트, 자동 테스트는 없습니다.
+
+```bash
+python -m http.server 8000                  # 회원: http://localhost:8000/  운영: /?admin=1
+node --input-type=module --check < app.js   # 문법 검사 (rating.js, positions.js도 같은 방식)
+```
+
+- ES 모듈이라 `index.html`을 파일로 직접 열면 동작하지 않습니다. 반드시 서버로 엽니다.
+- **로컬에서 열어도 운영 중인 Supabase에 연결됩니다.** 점수·리턴 자리·새 공 저장은 실제 데이터를 바꾸므로, 저장 동작은 목업 데이터로 확인합니다.
+- `rating.js`와 `positions.js`는 DOM과 네트워크를 쓰지 않는 순수 모듈이라, Node에서 import해 `{ players, meetings, matches }`를 넣고 계산만 따로 확인할 수 있습니다.
+
+## 코드 흐름
+
+- **데이터와 화면:** `load()`가 전체 데이터를 받아 전역 `data`를 통째로 바꾸고, `render()`가 `#app`의 `innerHTML`을 전부 다시 그립니다. 저장한 뒤에는 `data`를 직접 고치지 않고 `load()`를 다시 부릅니다. 레이팅 캐시(`ratingDetails()`)가 `data` 객체가 바뀌었는지로 갱신을 판단하기 때문입니다.
+- **화면 상태:** 선택한 모임, 탭, 열린 다이얼로그는 `app.js` 위쪽의 전역 변수(`selected`, `adminMenu`, `meetingTab`, `publicSheet` 등)에 둡니다. DOM에만 있는 상태는 다시 그릴 때 사라집니다.
+- **이벤트:** 요소마다 붙이지 않고 `root`에 위임합니다. 폼은 `data-action`, 버튼은 `data-click` 등의 `data-*` 속성으로 구분해 파일 아래쪽의 `submit`·`click` 리스너에서 처리합니다. 저장 동작은 중복 실행 방지와 오류 알림을 맡는 `run()`으로 감쌉니다.
+- **회원과 운영의 데이터 경로:** 회원은 `ladder_public_schedule` 등 RPC만 쓰고, 운영은 로그인 후 `ladder_*` 테이블을 `rest()`·`update()`로 직접 읽고 씁니다. 회원에게 새 데이터를 보여주려면 화면 코드뿐 아니라 RPC의 SQL도 바꿔야 합니다.
+- **동시 수정 방지:** 운영진과 회원이 동시에 저장할 수 있어, 경기를 수정할 때는 `unchangedMatch()`·`unchangedPositions()` 조건이나 RPC의 `p_lineup`·`p_previous_*` 값으로 그 사이 바뀌지 않았는지 확인합니다. 새 저장 기능도 이 방식을 따릅니다.
+- **다이얼로그 재사용:** `rosterSheet()`와 `ballSheet()`는 `meetingRoster()`와 `ballUsagePanel()`이 만든 HTML에서 `</summary>`와 마지막 `</details>` 사이를 잘라 씁니다. 두 함수의 `<details>` 구조를 바꾸면 다이얼로그도 확인합니다.
+- **스코어 규칙:** `rating.js`의 `scoreKind()`, `app.js`의 `scorePayload()`, DB 제약·RPC에 나뉘어 있으므로 바꿀 때 함께 맞춥니다.
+
 ## 코드 원칙
 
 - 빌드 도구와 프레임워크를 들이지 않습니다. 정적 파일 그대로 GitHub Pages에 배포되어야 합니다.
 - 화면은 `app.js`에서 문자열 템플릿으로 그립니다. 사용자 입력은 반드시 `escapeHtml`을 거쳐 넣습니다.
 - 화면 작업과 로직 작업을 섞지 않습니다. 화면을 바꿀 때는 데이터 처리, 레이팅 계산, Supabase 호출을 건드리지 않고, 바꿔야 하면 먼저 알립니다.
-- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다.
+- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다. `rating.js`나 `positions.js`를 바꾸면 `app.js` 맨 위 import의 `?v=` 값과 `index.html`의 `app.js` `?v=` 값을 모두 바꿉니다.
 - 데이터베이스 변경이 필요하면 SQL을 따로 제공하고, 화면 파일보다 먼저 적용하도록 안내합니다. 여러 번 실행해도 안전하게 씁니다.
 
 ### 데이터 필드(주요)
