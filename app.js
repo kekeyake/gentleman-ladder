@@ -357,6 +357,7 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
         throw new Error("운영진이 참가자 점수 입력 SQL을 적용하면 사용할 수 있습니다.");
       }
       if (path.endsWith("/ladder_save_public_positions")) throw new Error("운영진이 리턴 자리 SQL을 적용하면 저장할 수 있습니다.");
+      if (path.endsWith("/ladder_cancel_match")) throw new Error("대진 취소 SQL을 먼저 적용하세요.");
       if (path.endsWith("/ladder_manage_meeting")) throw new Error("모임 취소·삭제 SQL을 먼저 적용하세요.");
       throw new Error("DB 초기 설정이 필요합니다. Supabase에서 setup.sql을 실행하세요.");
     }
@@ -2334,7 +2335,13 @@ root.addEventListener("click", event => {
     const detail = meeting.courts.map(court => `${court} ${courtBallCount(meeting, court)}캔`).join(", ");
     if (!window.confirm(`캔볼 사용량을 ${meetingBallTotal(meeting)}캔(${detail})으로 확정하고 모임을 마감할까요?`)) return;
   }
-  if (click === "cancel-match" && !window.confirm("이 대진을 취소할까요?")) return;
+  const canceling = click === "cancel-match" ? data.matches.find(match => match.id === id && !match.canceled) : null;
+  const emptiesRound = canceling && !byMeeting(canceling.meeting_id).some(match => match.id !== id && match.round === canceling.round);
+  if (click === "cancel-match") {
+    const later = emptiesRound ? byMeeting(canceling.meeting_id).filter(match => match.round > canceling.round) : [];
+    const shifts = later.length > 0 && !later.some(isScored);
+    if (!window.confirm(`이 대진을 취소할까요?${shifts ? `\n${canceling.round}순서에 남는 경기가 없어, 가능하면 뒤 순서를 한 칸씩 앞당깁니다.` : ""}`)) return;
+  }
   if (click === "clear-score" && !window.confirm("이 스코어를 삭제할까요?")) return;
   run(button, async () => {
     if (click === "logout") {
@@ -2355,7 +2362,16 @@ root.addEventListener("click", event => {
       }
       await update("meetings", id, { closed: true });
     }
-    if (click === "cancel-match") await update("matches", id, { canceled: true });
+    if (click === "cancel-match") {
+      if (!canceling) throw new Error("기록이 변경되었습니다. 새로고침하고 다시 시도하세요.");
+      await api("/rest/v1/rpc/ladder_cancel_match", {
+        method: "POST", body: {
+          p_match: id, p_round: canceling.round, p_lineup: matchPositions.map(([key]) => canceling[key])
+        }
+      });
+      // 번호가 바뀔 수 있으므로 순서 필터를 풀어 전체 대진을 보여준다.
+      if (emptiesRound) selectedRound = null;
+    }
     if (click === "clear-score") await update("matches", id, { score_a: null, score_b: null, tiebreak_points: null });
     await load();
   }, "처리했습니다.");
