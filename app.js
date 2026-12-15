@@ -190,7 +190,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
     increment(allPartners, key(match.b1, match.b2));
     for (const first of [match.a1, match.a2]) for (const second of [match.b1, match.b2]) increment(allOpponents, key(first, second));
   }
-  // 접전 위주: 팀 평균 차이의 150점 초과분 → 같은 날 파트너 중복 → 나머지 비용 순으로 비교한다.
+  // 접전 위주: 같은 날 파트너 중복 → 팀 평균 차이의 150점 초과분 → 나머지 비용 순으로 비교한다.
   // 골고루 섞기: 모든 기준을 한 비용으로 합치고, 같은 파트너·상대 반복을 더 강하게 피한다.
   const weights = style === "mix"
     ? { balance: 0.25, today: 1.5, history: 1 }
@@ -217,7 +217,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
         cost += weights.history * 0.5 * count(allOpponents, key(first, second));
       }
     }
-    return style === "mix" ? [cost + weights.today * 50 * repeats] : [excess, repeats, cost];
+    return style === "mix" ? [cost + weights.today * 50 * repeats] : [repeats, excess, cost];
   }
   function isLower(next, current) {
     const index = next.findIndex((value, i) => Math.abs(value - current[i]) > 1e-9);
@@ -1373,7 +1373,7 @@ function automaticSchedulePanel(meeting) {
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
-      <p class="meta">접전 위주는 팀 평균 차이를 되도록 ${closeMatchLimit}점 이내로 맞추고, 그 안에서 같은 날 같은 파트너를 피해요. 골고루 섞기는 점수 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
+      <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 팀 평균 차이를 되도록 ${closeMatchLimit}점 이내로 맞춰요. 골고루 섞기는 점수 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
       <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
     </form>` : ""}
