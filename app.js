@@ -686,6 +686,7 @@ function matchList(meeting, editable) {
   }
   if (!rounds.has(selectedRound)) selectedRound = null;
   return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2></div>
+    ${editable && matches.length ? matchCountSummary(meeting, matches, { id: "saved-match-counts" }) : ""}
     ${rounds.size ? `<div class="round-filters" role="group" aria-label="대진 순서">
       ${[null, ...rounds.keys()].map(round => `<button type="button" class="secondary" data-match-round="${round ?? ""}"
         aria-controls="match-rounds" aria-pressed="${selectedRound === round}">${round === null ? "전체" : `${round}순서`}</button>`).join("")}
@@ -701,6 +702,43 @@ function meetingSchedule(meeting) {
     <span class="meta">${escapeHtml(meeting.courts.join(" · "))}</span>`;
 }
 
+function playerGames(matches, id) {
+  return matches.flatMap(match => {
+    const team = [[match.a1, match.a2], [match.b1, match.b2]].find(pair => pair.includes(id));
+    return team ? [{match, partner: team.find(player => player !== id)}] : [];
+  });
+}
+
+function rosterGames(games) {
+  return games.length ? `<ul class="roster-games">${games.map(({match, partner}) => `<li>
+        <strong>${escapeHtml(match.round)}순서 · ${escapeHtml(match.court)}</strong><span>페어 ${matchPlayerName(partner)}</span>
+      </li>`).join("")}</ul>` : '<p class="meta roster-games-empty">배정된 경기가 없습니다.</p>';
+}
+
+// 관리자 대진 탭: 경기 수가 적은 선수부터 묶어 보여준다. saved를 넘기면 저장된 대진을 포함한 합계도 표시한다.
+function matchCountSummary(meeting, matches, { id, open = false, saved = [] }) {
+  const sorted = [...matches].sort(sortMatches);
+  const ids = new Set([...meeting.roster, ...sorted.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2])]);
+  const groups = new Map();
+  for (const player of [...ids].sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"))) {
+    const games = playerGames(sorted, player);
+    if (!groups.has(games.length)) groups.set(games.length, []);
+    groups.get(games.length).push({player, games});
+  }
+  const counts = [...groups].sort(([a], [b]) => a - b);
+  return `<details id="${id}" class="match-counts" data-player-group${open ? " open" : ""}>
+    <summary><span>선수별 경기 수</span>
+      <span class="match-counts-overview">${counts.map(([count, players]) => `<span>${count}경기 ${players.length}명</span>`).join("")}</span></summary>
+    ${counts.map(([count, players]) => `<section aria-label="${count}경기 선수">
+      <p class="match-counts-label"><strong>${count}경기</strong> ${players.length}명</p>
+      <ul class="meeting-roster-list">${players.map(({player, games}) => `<li><details><summary>
+        <span class="roster-player-name">${matchPlayerName(player)}</span>
+        ${saved.length ? `<span class="meta">저장 포함 ${games.length + playerGames(saved, player).length}경기</span>` : ""}
+        <span class="roster-chevron" aria-hidden="true">›</span>
+      </summary>${rosterGames(games)}</details></li>`).join("")}</ul></section>`).join("")}
+  </details>`;
+}
+
 function meetingRoster(meeting) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
   const ids = meeting.roster ?? matches.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2]);
@@ -709,10 +747,7 @@ function meetingRoster(meeting) {
   const todayChanges = id => matches.map(match => matchChange(match, id)).filter(Boolean);
   return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
     ${players.length ? `<ul class="meeting-roster-list">${players.map(id => {
-      const games = matches.flatMap(match => {
-        const team = [[match.a1, match.a2], [match.b1, match.b2]].find(pair => pair.includes(id));
-        return team ? [{match, partner: team.find(player => player !== id)}] : [];
-      });
+      const games = playerGames(matches, id);
       const rating = ratings.get(id);
       const ratingText = rating?.matches ? Math.round(rating.rating).toLocaleString("ko-KR") + "점" : "미산정";
       const side = primaryPosition(playerHistory(data, id, "ladder"));
@@ -722,9 +757,7 @@ function meetingRoster(meeting) {
         <span class="roster-player-count">${games.length}경기${todayChanges(id).length ? ` ${deltaChip(todayChanges(id).reduce((sum, item) => sum + item.delta, 0))}` : ""}</span>
         <span class="meta roster-player-stats">레이팅 ${ratingText} · 주포지션 ${mainPosition}</span>
         <span class="roster-chevron" aria-hidden="true">›</span>
-      </summary>${games.length ? `<ul class="roster-games">${games.map(({match, partner}) => `<li>
-        <strong>${escapeHtml(match.round)}순서 · ${escapeHtml(match.court)}</strong><span>페어 ${matchPlayerName(partner)}</span>
-      </li>`).join("")}</ul>` : '<p class="meta roster-games-empty">배정된 경기가 없습니다.</p>'}</details></li>`;
+      </summary>${rosterGames(games)}</details></li>`;
     }).join("")}</ul>` : '<p class="meta">표시할 참가자가 없습니다.</p>'}
   </details>`;
 }
@@ -1342,6 +1375,7 @@ function automaticSchedulePanel(meeting) {
     </details>
     ${draft ? `<section class="stack">
       <h3>${draft.importText ? "가져온 대진" : "대진 초안"} · ${draft.matches.length}경기</h3>
+      ${matchCountSummary(meeting, draft.matches, { id: "draft-match-counts", open: true, saved: byMeeting(meeting.id) })}
       <ul class="list">${draft.matches.map(match => `<li>
         <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
         <div class="match-line">${["a", "b"].map(team => `<span>${[match[team + "1"], match[team + "2"]].map(id => {
