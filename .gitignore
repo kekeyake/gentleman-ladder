@@ -1,0 +1,11 @@
+# 접속정보와 로컬 설정은 올리지 않는다
+.env
+.env.*
+!.env.example
+supabase/.temp/
+
+# OS·편집기
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
