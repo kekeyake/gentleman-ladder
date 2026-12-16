@@ -355,6 +355,8 @@ button:disabled { opacity: .55; cursor: wait; }
 .round-group:not([hidden]) ~ .round-group:not([hidden]) { margin-top: 20px; }
 .round-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
 .round-head h3 { margin: 0; font-size: .96rem; }
+.round-group { scroll-margin-top: 12px; }
+.round-now { margin-left: 6px; vertical-align: 1px; }
 .match {
   --court-accent: #536058;
   --court-wash: var(--surface-muted);
@@ -489,7 +491,7 @@ details[open] > summary { margin-bottom: 10px; }
   .public-match-line .match-versus { display: none; }
 }
 .public-match-actions { display: grid; gap: 4px; margin-top: 8px; }
-.public-match-actions summary { color: var(--primary); min-height: 38px; padding-block: 8px; }
+.public-match-actions summary { color: var(--primary); min-height: 44px; padding-block: 11px; }
 .position-form { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
 .position-team { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1fr); align-items: center; gap: 6px; }
 .position-slot, .profile-side { background: var(--side-wash); color: var(--side-ink); border: 1px solid var(--side-line); border-radius: 6px; padding: 5px; }

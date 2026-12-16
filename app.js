@@ -34,6 +34,7 @@ let meetingTab = "matches";
 let creatingMeeting = false;
 let publicSheet = null;
 let calendarMonth = null;
+let roundJump = !admin;
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 let noticeTimeout;
@@ -706,6 +707,7 @@ function matchList(meeting, editable) {
     rounds.get(match.round).push(match);
   }
   if (!rounds.has(selectedRound)) selectedRound = null;
+  const current = currentRound(meeting, matches);
   return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2>
       ${editable && cancelTargets(meeting).length ? `<button type="button" class="secondary cancel-matches" data-click="cancel-all" data-id="${meeting.id}">대진 전체 취소</button>` : ""}</div>
     ${editable && matches.length ? matchCountSummary(meeting, matches, { id: "saved-match-counts" }) : ""}
@@ -713,11 +715,17 @@ function matchList(meeting, editable) {
       ${[null, ...rounds.keys()].map(round => `<button type="button" class="secondary" data-match-round="${round ?? ""}"
         aria-controls="match-rounds" aria-pressed="${selectedRound === round}">${round === null ? "전체" : `${round}순서`}</button>`).join("")}
     </div>` : ""}
-    <div id="match-rounds">${[...rounds].map(([round, group]) => `<section class="round-group" data-round-group="${round}"${selectedRound !== null && selectedRound !== round ? " hidden" : ""}>
-      <div class="round-head"><h3>${round}순서</h3>
+    <div id="match-rounds">${[...rounds].map(([round, group]) => `<section class="round-group${round === current ? " is-current" : ""}" data-round-group="${round}"${selectedRound !== null && selectedRound !== round ? " hidden" : ""}>
+      <div class="round-head"><h3>${round}순서${round === current ? ' <span class="badge live round-now">진행 중</span>' : ""}</h3>
         ${editable && cancelTargets(meeting, round).length ? `<button type="button" class="secondary cancel-matches" data-click="cancel-round" data-id="${meeting.id}" data-round="${round}" aria-label="이 순서 취소 (${round}순서)">이 순서 취소</button>` : ""}</div>
       ${group.map(match => matchCard(match, meeting, editable)).join("")}
     </section>`).join("") || '<p class="muted">등록된 대진이 없습니다.</p>'}</div></section>`;
+}
+
+// 마감 전 모임에서 앞 순서 스코어가 들어왔으면, 스코어가 없는 첫 순서를 지금 순서로 본다.
+function currentRound(meeting, matches) {
+  if (meeting.closed || !matches.some(isScored)) return null;
+  return matches.find(match => !isScored(match))?.round ?? null;
 }
 
 function meetingSchedule(meeting) {
@@ -965,7 +973,6 @@ function showPlayerProfile() {
         ${trend ? `<div class="rating-trend">${trend}<p class="meta">최근 ${recent.length}경기 ${deltaChip(recent.reduce((sum, item) => sum + item.delta, 0))}</p></div>` : ""}
         <div class="meta player-rating-scope">
           <span>${ratingScope}${ratingValue && !rank ? " · 순위 집계 대상 외" : ""}</span>
-          ${admin ? "" : '<span>등급 준비 중</span>'}
         </div>
         ${clutch}
       </section>
@@ -1059,6 +1066,7 @@ function playRatingTrend(container) {
   const from = Number(counter?.dataset.countFrom), to = Number(counter?.dataset.countTo);
   const length = line.getTotalLength();
   const width = Number(svg.viewBox.baseVal.width);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const duration = 1400, delay = 150;
   const ease = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
   line.style.strokeDasharray = `${length}`;
@@ -1067,7 +1075,7 @@ function playRatingTrend(container) {
   const frame = now => {
     if (!svg.isConnected) return;
     started ??= now;
-    const progress = Math.min(1, Math.max(0, (now - started - delay) / duration));
+    const progress = reduced ? 1 : Math.min(1, Math.max(0, (now - started - delay) / duration));
     const eased = ease(progress);
     line.style.strokeDashoffset = `${length * (1 - eased)}`;
     const point = line.getPointAtLength(length * eased);
@@ -1097,8 +1105,8 @@ function rankingBoardSwitch(official, provisional, board, attribute) {
 function showPublicRanking(dialog, sort = "rating") {
   const { official, provisional } = playerRanks();
   const board = rankingBoard ?? (official.length >= 3 ? "official" : "provisional");
-  const rankings = board === "official" ? official : provisional;
-  if (sort === "wins") rankings.sort((a, b) => b.wins - a.wins);
+  const boardRankings = board === "official" ? official : provisional;
+  const rankings = sort === "wins" ? winsRanked(boardRankings) : boardRankings;
   dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
@@ -1422,6 +1430,18 @@ function addMatchPanel(meeting) {
   return `<section class="panel"><h2>대진 추가</h2>${matchForm(meeting)}</section>`;
 }
 
+// 다승순으로 볼 때는 순위 숫자도 승수 기준으로 다시 매긴다. 승수가 같으면 레이팅 순서를 유지한다.
+function winsRanked(players) {
+  let rank = 0;
+  let previousWins;
+  return [...players].sort((a, b) => b.wins - a.wins).map((player, index) => {
+    if (!player.matches) return { ...player, rank: null };
+    if (player.wins !== previousWins) rank = index + 1;
+    previousWins = player.wins;
+    return { ...player, rank };
+  });
+}
+
 function rankedRatings(ratings, includeGuests) {
   const guests = new Set(data.players.filter(isGuest).map(player => player.id));
   const eligible = ratings.filter(player => includeGuests || !guests.has(player.id)).sort((a, b) =>
@@ -1446,8 +1466,8 @@ function ratingPanel() {
   const official = rankedRatings(all.filter(player => player.matches >= placementMatches), showRatingGuests);
   const provisional = rankedRatings(all, showRatingGuests);
   const board = adminRankingBoard ?? (official.filter(player => !isGuest(data.players.find(item => item.id === player.id))).length >= 3 ? "official" : "provisional");
-  const ratings = board === "official" ? official : provisional;
-  if (ratingSort === "wins") ratings.sort((a, b) => b.wins - a.wins);
+  const boardRatings = board === "official" ? official : provisional;
+  const ratings = ratingSort === "wins" ? winsRanked(boardRatings) : boardRatings;
   const sortButton = (mode, label) => `<button type="button" class="secondary" data-rating-sort="${mode}" aria-pressed="${ratingSort === mode}">${label}</button>`;
   return `<section id="ratings-panel" class="panel rating-panel">
     <h3>개인 레이팅</h3>
@@ -1588,7 +1608,11 @@ function adminMeetingView() {
   const body = {
     schedule: () => `${meeting.closed ? "" : meetingEditForm(meeting)}${meetingManagement(meeting)}${ballUsagePanel(meeting, true)}`,
     roster: () => canceled ? canceledNotice : rosterPanel(meeting) + fixedPairPanel(meeting),
-    matches: () => canceled ? canceledNotice : automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)
+    // 대진이 있으면 당일 확인할 코트별 대진을 먼저, 초안을 만드는 중이면 자동 대진을 먼저 보여준다.
+    matches: () => canceled ? canceledNotice
+      : byMeeting(meeting.id).length && scheduleDraft?.meetingId !== meeting.id
+        ? matchList(meeting, true) + automaticSchedulePanel(meeting) + addMatchPanel(meeting)
+        : automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)
   }[meetingTab]();
   return `<section class="panel stack meeting-head">
       <div class="meeting-head-select">${meetingSelector()}
@@ -1611,6 +1635,10 @@ function render() {
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
   if (!admin && publicSheet) showPublicSheet();
+  if (!admin && roundJump) {
+    roundJump = false;
+    root.querySelector(".round-group.is-current")?.scrollIntoView({ block: "start" });
+  }
   for (const group of root.querySelectorAll("[data-player-group]")) {
     if (playerGroups.has(group.id)) group.open = playerGroups.get(group.id);
   }
@@ -2155,8 +2183,9 @@ root.addEventListener("click", event => {
       publicSheet = null;
       calendarMonth = null;
       root.querySelector("#public-sheet")?.close();
+      roundJump = true;
       render();
-      root.querySelector(".meeting-date")?.focus();
+      root.querySelector(".meeting-date")?.focus({ preventScroll: true });
       return;
     }
     if (month) calendarMonth = month;
