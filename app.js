@@ -979,6 +979,7 @@ function tennistownCard(playerId) {
 
 function showPlayerProfile() {
   const dialog = root.querySelector("#player-profile");
+  const opening = !dialog.open;
   const rows = playerHistory(data, profilePlayer, profileFilter);
   const summary = recordSummary(rows);
   const bySide = sideSummary(rows);
@@ -1013,7 +1014,7 @@ function showPlayerProfile() {
     ? `전체 래더 복식 · 게스트 ${includeGuests ? "포함" : "제외"}`
     : "공개 래더 복식 · 클럽원 순위";
   dialog.innerHTML = `<div class="profile-top row"><div class="profile-heading">
-    <h2 id="player-profile-title">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
+    <h2 id="player-profile-title" tabindex="-1">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
     ${admin ? "" : '<button type="button" class="secondary profile-header-button" data-profile-ranking>전체 랭킹</button>'}</div>
     ${admin ? '<button type="button" class="secondary" data-profile-close>닫기</button>' : '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="선수 상세 닫기"><span aria-hidden="true">×</span></button>'}</div>
     <div class="profile-body">
@@ -1057,7 +1058,11 @@ function showPlayerProfile() {
         ${row.side ? `<span class="profile-match-position side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}</li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
     </div>`;
-  if (!dialog.open) dialog.showModal();
+  if (opening) {
+    dialog.showModal();
+    // 열릴 때는 이름 제목에서 시작한다. 필터·전체 보기를 눌러 다시 그릴 때는 누른 버튼의 초점을 건드리지 않는다.
+    dialog.querySelector("#player-profile-title").focus({ preventScroll: true });
+  }
   playRatingTrend(dialog);
 }
 
