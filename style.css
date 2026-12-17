@@ -902,9 +902,10 @@ body:has(.admin-nav) main { padding-top: 20px; }
 .meeting-date:hover:not(:disabled) { border-color: var(--primary); background: var(--paper); }
 .meeting-status { justify-content: center; gap: 8px; }
 .meeting-time { font-weight: 700; font-variant-numeric: tabular-nums; }
-.meeting-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
-/* 버튼이 3개일 때 단어 중간에서 줄이 꺾이지 않게 한다. */
-.meeting-tools > button { word-break: keep-all; padding-inline: 6px; line-height: 1.25; }
+/* 버튼 폭은 똑같이 나누지 않고 글자 길이에 맞춘다(남는 폭만 나눠 가짐). 글자는 한 줄로 두고 단어를 꺾지 않는다.
+   360px 안팎까지는 세 버튼이 한 줄이고, 그보다 좁아 못 들어가면 버튼이 통째로 다음 줄로 내려간다. */
+.meeting-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.meeting-tools > button { flex: 1 1 auto; padding-inline: 6px; white-space: nowrap; }
 
 .public-sheet {
   width: min(100% - 24px, 440px); max-height: min(86vh, 720px);

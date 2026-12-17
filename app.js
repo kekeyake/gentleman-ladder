@@ -895,7 +895,7 @@ function publicView() {
       <div class="meeting-tools">
         <button type="button" class="secondary" data-public-sheet="roster">참가 명단 ${rosterPlayers(meeting).length}명</button>
         ${ballButton}
-        ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">테니스타운 출전</button>' : ""}
+        ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">대회 출전</button>' : ""}
       </div>
     </section>${matchList(meeting, false)}
     ${sheet}
@@ -1560,7 +1560,7 @@ function tennistownCheckBody() {
     <div id="tt-check-result">${tennistownCheckResult()}</div>`;
 }
 
-// 회원 화면의 "테니스타운 출전" 다이얼로그. 공개 함수가 주는 클럽원(게스트 제외)만 나온다.
+// 회원 화면의 "대회 출전" 버튼이 여는 다이얼로그. 공개 함수가 주는 클럽원(게스트 제외)만 나온다.
 function tennistownSheet() {
   return sheetFrame("테니스타운 출전 확인", tennistownCheckBody());
 }
