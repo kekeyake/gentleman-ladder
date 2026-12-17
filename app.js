@@ -1088,7 +1088,7 @@ function showPlayerProfile() {
 let trendId = 0;
 
 function ratingTrend(values) {
-  const width = 320, height = 112, padX = 10, top = 24, bottom = 16;
+  const width = 320, height = 120, padX = 10, top = 24, bottom = 24;
   const min = Math.min(...values, 1000), max = Math.max(...values, 1000);
   const span = Math.max(max - min, 40);
   const mid = (min + max) / 2;
@@ -1110,8 +1110,37 @@ function ratingTrend(values) {
   const id = ++trendId;
   const dots = points.slice(1, -1).map(([px, py], index) =>
     `<circle class="trend-dot ${values[index + 1] >= values[index] ? "up" : "down"}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" data-at="${(lengths[index + 1] / total).toFixed(4)}"/>`).join("");
-  const peak = peakIndex > 0 && peakIndex < values.length - 1 && values[peakIndex] > last
-    ? `<text class="trend-peak" x="${points[peakIndex][0].toFixed(1)}" y="${Math.max(10, points[peakIndex][1] - 8).toFixed(1)}" text-anchor="middle">최고 ${Math.round(values[peakIndex]).toLocaleString("ko-KR")}</text>` : "";
+  // 글자 자리: 끝 점수는 마지막 구간이 오르면 점 위, 내리면 점 아래에 두고, 선·점과 겹치면 반대쪽을 쓴다.
+  // 1000 기준선 글자와 최고 점수 글자는 겹치지 않는 자리를 찾고, 없으면 숨긴다(끝 점수가 이미 가까이 있다).
+  const textWidth = (text, size) => [...text].reduce((sum, ch) => sum + (ch > "\u1100" ? size : size * .6), 0);
+  const hitsGraph = box => points.some(([px, py], index) => {
+    if (px >= box.x0 - 6 && px <= box.x1 + 6 && py >= box.y0 - 6 && py <= box.y1 + 6) return true;
+    if (!index) return false;
+    const [qx, qy] = points[index - 1], steps = Math.ceil(Math.hypot(px - qx, py - qy) / 2);
+    for (let step = 0; step <= steps; step++) {
+      const sx = qx + (px - qx) * step / steps, sy = qy + (py - qy) * step / steps;
+      if (sx >= box.x0 - 1.5 && sx <= box.x1 + 1.5 && sy >= box.y0 - 1.5 && sy <= box.y1 + 1.5) return true;
+    }
+    return false;
+  });
+  const overlaps = (a, b) => Boolean(a && b) && a.x0 < b.x1 + 2 && a.x1 > b.x0 - 2 && a.y0 < b.y1 + 2 && a.y1 > b.y0 - 2;
+  const inside = box => box.y0 >= 0 && box.y1 <= height;
+  const lastText = last.toLocaleString("ko-KR"), lastWidth = textWidth(lastText, 12);
+  const endBox = side => { const baseline = side === "above" ? lastY - 9 : lastY + 19; return { x0: lastX - lastWidth, x1: lastX, y0: baseline - 10, y1: baseline + 3, baseline }; };
+  const preferred = points.length > 1 && lastY > points.at(-2)[1] ? "below" : "above";
+  const endSide = [preferred, preferred === "above" ? "below" : "above"].find(side => inside(endBox(side)) && !hitsGraph(endBox(side))) ?? preferred;
+  const endLabel = endBox(endSide);
+  const baseBox = side => { const baseline = side === "below" ? base + 11 : base - 4; return { x0: width - padX - textWidth("1000", 10), x1: width - padX, y0: baseline - 8, y1: baseline + 2, baseline }; };
+  const peakShown = peakIndex > 0 && peakIndex < values.length - 1 && values[peakIndex] > last;
+  const peakText = peakShown ? `최고 ${Math.round(values[peakIndex]).toLocaleString("ko-KR")}` : "";
+  const peakBaseline = peakShown ? Math.max(10, points[peakIndex][1] - 8) : 0;
+  const peakWidth = textWidth(peakText, 10);
+  const peakBox = peakShown ? { x0: points[peakIndex][0] - peakWidth / 2, x1: points[peakIndex][0] + peakWidth / 2, y0: peakBaseline - 8, y1: peakBaseline + 2 } : null;
+  const peakHidden = overlaps(peakBox, endLabel);
+  const baseSide = ["below", "above"].find(side => { const box = baseBox(side); return inside(box) && !overlaps(box, endLabel) && !(peakShown && !peakHidden && overlaps(box, peakBox)) && !hitsGraph(box); });
+  const baseLabel = baseSide ? `<text class="trend-base-label" x="${width - padX}" y="${baseBox(baseSide).baseline.toFixed(1)}" text-anchor="end">1000</text>` : "";
+  const peak = peakShown && !peakHidden
+    ? `<text class="trend-peak" x="${points[peakIndex][0].toFixed(1)}" y="${peakBaseline.toFixed(1)}" text-anchor="middle">${peakText}</text>` : "";
   return `<svg class="rating-spark" viewBox="0 0 ${width} ${height}" role="img" aria-label="레이팅 추이 ${first}점에서 ${last}점" data-trend>
     <defs>
       <linearGradient id="trend-fill-${id}" x1="0" y1="0" x2="0" y2="1">
@@ -1120,12 +1149,12 @@ function ratingTrend(values) {
       <clipPath id="trend-clip-${id}"><rect class="trend-reveal" x="0" y="0" width="${width}" height="${height}"/></clipPath>
     </defs>
     <line class="trend-base" x1="${padX}" x2="${width - padX}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}"/>
-    <text class="trend-base-label" x="${width - padX}" y="${(base + 11).toFixed(1)}" text-anchor="end">1000</text>
+    ${baseLabel}
     <path class="trend-area" d="${area}" fill="url(#trend-fill-${id})" clip-path="url(#trend-clip-${id})"/>
     <path class="trend-line" d="${line}"/>
     ${dots}
     ${peak}
-    <text class="trend-now-label${last < 1000 ? " is-low" : ""}" x="${lastX.toFixed(1)}" y="${Math.max(12, lastY - 10).toFixed(1)}" text-anchor="end">${last.toLocaleString("ko-KR")}</text>
+    <text class="trend-now-label${last < 1000 ? " is-low" : ""}" x="${lastX.toFixed(1)}" y="${endLabel.baseline.toFixed(1)}" text-anchor="end">${lastText}</text>
     <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
     <circle class="trend-now" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
     <circle class="trend-head" cx="${points[0][0].toFixed(1)}" cy="${points[0][1].toFixed(1)}" r="5"/>
