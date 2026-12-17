@@ -867,6 +867,10 @@ details summary { font-size: .9375rem; }
   .admin-nav-item { justify-content: center; min-height: 52px; padding: 0 4px; font-size: .875rem; border-radius: 8px; }
   body:has(.admin-nav) main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   body:has(.admin-nav) .toast { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  /* 텍스트 입력 중에는 메뉴를 숨기고, 메뉴 높이만큼 비워 둔 아래 여백도 줄인다(app.js의 keyboard-open). */
+  body.keyboard-open .admin-nav { display: none; }
+  body.keyboard-open:has(.admin-nav) main { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  body.keyboard-open:has(.admin-nav) .toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
 body:has(.admin-nav) .hero { display: none; }
 body:has(.admin-nav) main { padding-top: 20px; }

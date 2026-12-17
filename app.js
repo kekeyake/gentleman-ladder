@@ -2376,6 +2376,41 @@ function syncScrollLock() {
 }
 new MutationObserver(syncScrollLock).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
 
+// 운영 화면의 하단 메뉴(760px 이하, 화면 아래에 고정)는 키보드와 겹치므로, 텍스트 입력에 초점이 있는 동안 숨긴다.
+// 체크박스·버튼·select는 키보드가 열리지 않으니 제외한다. 칸 사이를 옮길 때 깜빡이지 않도록 초점이 빠진 뒤 잠깐 기다려
+// 다른 텍스트 칸으로 갔는지 본다. 안드로이드는 뒤로가기로 키보드만 내려도 초점이 남으므로, 키보드가 줄였던
+// 화면(visualViewport)이 원래 크기로 돌아오면 다시 보인다(그 칸을 다시 누르면 다시 숨긴다).
+const textInputTypes = new Set(["text", "number", "date", "search", "tel", "email", "url", "password", "time"]);
+const isTextField = element => element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && textInputTypes.has(element.type));
+const phoneAdminNav = () => Boolean(document.querySelector(".admin-nav")) && window.matchMedia("(max-width: 760px)").matches;
+let keyboardHideTimer = null, keyboardBaseline = 0, keyboardShrunk = false;
+function setKeyboardOpen(open) {
+  clearTimeout(keyboardHideTimer);
+  document.body.classList.toggle("keyboard-open", open);
+  if (open) {
+    keyboardBaseline = window.visualViewport?.height ?? window.innerHeight;
+    keyboardShrunk = false;
+  }
+}
+root.addEventListener("focusin", event => {
+  if (isTextField(event.target) && phoneAdminNav()) setKeyboardOpen(true);
+});
+root.addEventListener("focusout", () => {
+  clearTimeout(keyboardHideTimer);
+  keyboardHideTimer = setTimeout(() => {
+    if (!isTextField(document.activeElement)) setKeyboardOpen(false);
+  }, 150);
+});
+root.addEventListener("pointerup", event => {
+  if (isTextField(event.target) && phoneAdminNav() && !document.body.classList.contains("keyboard-open")) setKeyboardOpen(true);
+});
+window.visualViewport?.addEventListener("resize", () => {
+  if (!document.body.classList.contains("keyboard-open")) return;
+  const height = window.visualViewport.height;
+  if (height < keyboardBaseline - 120) keyboardShrunk = true;
+  else if (keyboardShrunk && height >= keyboardBaseline - 60) setKeyboardOpen(false);
+});
+
 root.addEventListener("close", event => {
   if (event.target.id === "public-sheet") {
     publicSheet = null;
