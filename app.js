@@ -1511,19 +1511,21 @@ function tennistownCheckResult() {
   const groups = { eligible: [], blocked: [], no_start: [], not_joined: [] };
   for (const player of tennistown.players) {
     const { status, tiers, counts, doubled } = judgeWithNotes(player, tennistown.results, date);
-    const name = `<strong>${escapeHtml(player.nickname)}</strong>`;
+    const person = `<span class="tt-check-person"><strong>${escapeHtml(player.nickname)}</strong><span class="tt-check-start">시작 ${escapeHtml(player.tt_started_on ?? "")}</span></span>`;
     if (status !== "ok") {
       groups[status].push(`<li>${escapeHtml(player.nickname)}</li>`);
       continue;
     }
     const { eligible, reasons, blockedFrom } = tiers[tier];
     if (!eligible) {
-      groups.blocked.push(`<li>${name} <span class="meta">${reasons.join(", ")}</span></li>`);
+      groups.blocked.push(`<li>${person}<span class="tt-check-side meta">${reasons.join(", ")}</span></li>`);
       continue;
     }
     const pairCount = tennistownPairCount(tier, counts, doubled);
-    groups.eligible.push(`<li>${name}${pairCount ? ` <span class="meta">${pairCount}</span>` : ""}
-      ${blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>` : ""}</li>`);
+    // 실버는 구력 제한이 없어 목록에서는 입상 횟수만 보인다(프로필 카드는 "구력 제한 없음"을 유지).
+    const until = tier === "silver" && !blockedFrom ? "" : tennistownUntil(tiers[tier]);
+    const side = [pairCount ? `<span class="meta">${pairCount}</span>` : "", until].filter(Boolean).join(" · ");
+    groups.eligible.push(`<li>${person}${side ? `<span class="tt-check-side">${side}</span>` : ""}</li>`);
   }
   const group = (key, label, empty) => `<section data-tt-group="${key}"><h3>${label} ${groups[key].length}명</h3>
     ${key === "eligible" && groups.eligible.length && tennistownPairRules[tier] ? `<p class="meta">${tennistownPairRules[tier]}</p>` : ""}

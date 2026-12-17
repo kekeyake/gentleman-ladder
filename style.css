@@ -1113,10 +1113,16 @@ button.cal-cell.is-selected::after { background: #fff; }
 [data-tt-group="eligible"] h3 { color: var(--primary); }
 .tt-check-groups .list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .tt-check-groups .list strong { min-width: 0; }
-.tt-check-until { flex-basis: 100%; color: var(--error-ink); font-size: .88rem; font-weight: 700; }
+.tt-check-until { color: var(--error-ink); font-size: .88rem; font-weight: 700; }
+/* 이름 옆 시작일은 회색 작은 글씨, 휴대폰에서는 이름 아래 줄. 오른쪽에는 기한이나 불가 이유가 온다. */
+.tt-check-person { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+.tt-check-start { color: var(--muted); font-size: .78rem; font-weight: 500; }
+.tt-check-side { margin-inline-start: auto; text-align: end; font-size: .88rem; }
 .tt-check-names { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
   .tt-check-controls, .tt-check-groups { grid-template-columns: minmax(0, 1fr); }
+  /* 한 사람당 두 줄: 이름 + 시작일, 아래에 이유나 기한(왼쪽 정렬) */
+  .tt-check-side { flex-basis: 100%; margin-inline-start: 0; text-align: start; }
 }
 
 /* ───────── 테니스타운 카드(회원 프로필) ───────── */
