@@ -13,16 +13,17 @@ Claude(Claude Code, claude.ai)가 이 저장소에서 작업할 때 읽는 작�
 
 ## 실행과 확인
 
-빌드, 린트, 자동 테스트는 없습니다.
+빌드와 린트는 없습니다. 자동 테스트는 테니스타운 판정에만 있습니다.
 
 ```bash
 python -m http.server 8000                  # 회원: http://localhost:8000/  운영: /?admin=1
-node --input-type=module --check < app.js   # 문법 검사 (rating.js, positions.js도 같은 방식)
+node --input-type=module --check < app.js   # 문법 검사 (rating.js, positions.js, tennistown.js도 같은 방식)
+node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
 ```
 
 - ES 모듈이라 `index.html`을 파일로 직접 열면 동작하지 않습니다. 반드시 서버로 엽니다.
 - **로컬에서 열어도 운영 중인 Supabase에 연결됩니다.** 점수·리턴 자리·새 공 저장은 실제 데이터를 바꾸므로, 저장 동작은 목업 데이터로 확인합니다.
-- `rating.js`와 `positions.js`는 DOM과 네트워크를 쓰지 않는 순수 모듈이라, Node에서 import해 `{ players, meetings, matches }`를 넣고 계산만 따로 확인할 수 있습니다.
+- `rating.js`와 `positions.js`는 DOM과 네트워크를 쓰지 않는 순수 모듈이라, Node에서 import해 `{ players, meetings, matches }`를 넣고 계산만 따로 확인할 수 있습니다. `tennistown.js`도 같은 순수 모듈입니다.
 
 ## 코드 흐름
 
@@ -32,6 +33,8 @@ node --input-type=module --check < app.js   # 문법 검사 (rating.js, position
 - **회원과 운영의 데이터 경로:** 회원은 `ladder_public_schedule` 등 RPC만 쓰고, 운영은 로그인 후 `ladder_*` 테이블을 `rest()`·`update()`로 직접 읽고 씁니다. 회원에게 새 데이터를 보여주려면 화면 코드뿐 아니라 RPC의 SQL도 바꿔야 합니다.
 - **동시 수정 방지:** 운영진과 회원이 동시에 저장할 수 있어, 경기를 수정할 때는 `unchangedMatch()`·`unchangedPositions()` 조건이나 RPC의 `p_lineup`·`p_previous_*` 값으로 그 사이 바뀌지 않았는지 확인합니다. 새 저장 기능도 이 방식을 따릅니다.
 - **다이얼로그 재사용:** `rosterSheet()`와 `ballSheet()`는 `meetingRoster()`와 `ballUsagePanel()`이 만든 HTML에서 `</summary>`와 마지막 `</details>` 사이를 잘라 씁니다. 두 함수의 `<details>` 구조를 바꾸면 다이얼로그도 확인합니다.
+- **테니스타운 출전 자격:** 판정은 `tennistown.js`의 `judgeTennistown()`만 하고(규칙은 `docs/tennistown-spec.md` 4장), 화면은 결과를 보여주기만 합니다. 규정이 바뀌면 `tennistown.js`의 숫자와 규칙만 고칩니다. 화면에서 붙이는 문구(`judgeWithNotes()`의 첫 출전 입상 표시, `winCountsFrom()`의 반영일)도 판정 결과를 바꾸지 않습니다. 운영은 `ladder_tt_results`를 직접 읽고 쓰고, 회원은 `ladder_public_tennistown()`이 주는 값만 씁니다.
+- **회원 프로필 탭:** 테니스타운 기록이 있는 클럽원 프로필은 경기·대회 탭이고(`profileTab`, `switchProfileTab()`), 열 때마다 경기 탭과 맨 위에서 시작합니다. 열 때 초점은 이름 제목으로 가고, 필터·탭을 눌러 다시 그릴 때는 누른 버튼의 초점을 유지합니다.
 - **스코어 규칙:** `rating.js`의 `scoreKind()`, `app.js`의 `scorePayload()`, DB 제약·RPC에 나뉘어 있으므로 바꿀 때 함께 맞춥니다.
 
 ## 코드 원칙
@@ -39,12 +42,13 @@ node --input-type=module --check < app.js   # 문법 검사 (rating.js, position
 - 빌드 도구와 프레임워크를 들이지 않습니다. 정적 파일 그대로 GitHub Pages에 배포되어야 합니다.
 - 화면은 `app.js`에서 문자열 템플릿으로 그립니다. 사용자 입력은 반드시 `escapeHtml`을 거쳐 넣습니다.
 - 화면 작업과 로직 작업을 섞지 않습니다. 화면을 바꿀 때는 데이터 처리, 레이팅 계산, Supabase 호출을 건드리지 않고, 바꿔야 하면 먼저 알립니다.
-- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다. `rating.js`나 `positions.js`를 바꾸면 `app.js` 맨 위 import의 `?v=` 값과 `index.html`의 `app.js` `?v=` 값을 모두 바꿉니다.
+- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다. `rating.js`, `positions.js`, `tennistown.js`를 바꾸면 `app.js` 맨 위 import의 `?v=` 값과 `index.html`의 `app.js` `?v=` 값을 모두 바꿉니다.
 - 데이터베이스 변경은 아래 `데이터베이스(SQL)` 절차를 따릅니다. SQL은 여러 번 실행해도 안전하게 쓰고, 화면 파일보다 먼저 적용합니다.
 
 ### 데이터 필드(주요)
 
-- player: `id, nickname, kind(member|guest), archived, club_role, note, start_rating`
+- player: `id, nickname, kind(member|guest), archived, club_role, note, start_rating, tt_started_on, tt_not_joined`
+- tennistown result(`ladder_tt_results`): `id, player_id, final_date, title, source(tennistown|national|other), tier, career_limit_months, is_pair_sum, result, draw_size, main_draw_size, event_type, first_tt_entry, note` (화면 이름은 "대회 성적", 회원 화면에는 `note` 제외)
 - meeting: `id, meeting_date, venue, starts_at, ends_at, courts[], roster[], fixed_pairs[], shared, closed, cancellation_reason, ball_usage`
 - match: `id, meeting_id, round, court, a1, a2, b1, b2, score_a, score_b, mode(ladder|casual), canceled, a_deuce, b_deuce, timed, tiebreak_points`
 - `timed`는 DB 트리거가 스코어로 정합니다(양 팀 5게임 이하, 5:5 제외). 스코어 규칙은 테이블 제약으로 막혀 있습니다.
@@ -53,7 +57,8 @@ node --input-type=module --check < app.js   # 문법 검사 (rating.js, position
 ## 화면 구조
 
 - **회원 화면:** 상단에 모임 날짜(‹ › 이동, 누르면 달력), 상태 배지, `참가 명단`·`새 공 추가` 버튼(다이얼로그). 그 아래 순서별 대진. 시간은 평소와 다를 때만, 코트 목록은 대진 카드에만 표시합니다. 캔볼 재고와 합계는 회원에게 보여주지 않습니다.
-- **운영 화면:** 메뉴 4개(모임·선수·기록·클럽 운영). 데스크톱은 왼쪽 메뉴, 모바일은 하단 탭. 모임 메뉴는 상단에 모임 선택과 공개·마감을 두고 일정·참가 명단·대진 하위 탭으로 나눕니다. 처음 열면 모임 › 대진.
+- **회원 선수 프로필:** 위쪽에 경기·대회 탭. 경기 탭은 레이팅 요약과 최근 경기, 대회 탭은 맨 위에 테니스타운 출전 카드, 그 아래 대회 성적 목록(읽기 전용, 입상 배지, 날짜는 휴대폰에서 따로 한 줄)입니다. 게스트 프로필과 운영 화면의 프로필에는 탭이 없습니다.
+- **운영 화면:** 메뉴 4개(모임·선수·기록·클럽 운영). 데스크톱은 왼쪽 메뉴, 모바일은 하단 탭. 모임 메뉴는 상단에 모임 선택과 공개·마감을 두고 일정·참가 명단·대진 하위 탭으로 나눕니다. 처음 열면 모임 › 대진. 선수 메뉴는 맨 위에 `테니스타운 출전 확인`(대회일·티어를 고르면 클럽원을 가능·불가로 나눔)이 있고, 클럽원의 [관리] 패널에서 시작일·미가입과 대회 성적을 입력합니다.
 - 새 기능은 이 메뉴 구조 안에 넣습니다. 맞는 곳이 없으면 메뉴를 늘리기 전에 먼저 제안합니다.
 
 ## 디자인 기준
@@ -92,6 +97,14 @@ node --input-type=module --check < app.js   # 문법 검사 (rating.js, position
 ## 결정 기록
 
 최신 항목을 위에 둡니다.
+
+### 2026-12-17
+
+- **테니스타운 출전 자격:** 테니스타운 데이터는 연동하지 않고 운영진이 입력하면 앱이 계산합니다. 판정 기준일은 언제나 "대회일"이고, 화면의 "오늘 기준"은 대회일을 오늘로 둔 값입니다. 판정 규칙은 `tennistown.js`에만 두며 화면은 판정을 바꾸지 않습니다. 구력 예외, 선출·지도자, 단식, 골드 이상, 성별 규칙은 계산하지 않고 "직접 확인"으로 안내합니다. 회원 화면은 링크를 가진 누구나 볼 수 있으므로 공개 함수가 주는 정보(시작일·미가입·성적, 메모 제외)도 누구나 볼 수 있고, 사용자가 이를 알고 정했습니다.
+- **입상 배지:** 드로수와 대회 종류로 입상이 인정되는 기록에 붙입니다. 대회일 15일 전부터의 입상은 판정에서 빠지므로, 아직 빠지는 기록은 배지를 없애지 않고 "12-26부터 반영"을 함께 보여줍니다(처음에는 이 기록의 배지까지 빠져 사용자 결정으로 분리). 관리자 목록도 같은 기준이며 입상이 아닌 이유 줄은 관리자 화면에만 있습니다.
+- **첫 출전 입상:** 브론즈·실버에서는 2회로 세므로, 그 횟수가 들어간 이유와 페어 판정용 횟수에는 "(첫 출전 입상 2회로 계산)"을 덧붙입니다. 판정 모듈이 주는 문구는 바꾸지 않고, 첫 출전 표시를 뺀 판정과 비교해 영향이 있는 곳에만 붙입니다.
+- **회원 프로필 탭:** 클럽원 프로필을 경기·대회 탭으로 나눕니다. 테니스타운 카드와 성적은 대회 탭에 두어 경기 탭(코트 옆에서 가장 자주 보는 화면)을 그대로 지킵니다.
+- **프로필 다이얼로그:** 열 때마다 맨 위에서 시작하고(닫기 전 스크롤이 남아 그래프 애니메이션이 화면 밖에서 끝났음), 초점은 이름 제목으로 갑니다(처음에는 "전체 랭킹" 버튼이 받았음). 움직임 줄이기에서는 그래프가 전환 없이 최종 화면으로 나옵니다.
 
 ### 2026-12-16
 
