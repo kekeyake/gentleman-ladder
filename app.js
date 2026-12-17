@@ -1066,8 +1066,8 @@ function showPlayerProfile() {
         ${row.side ? `<span class="profile-match-position side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}</li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
     `;
-  // 테니스타운 기록이 있는 클럽원만 경기·대회 탭을 둔다. 게스트와 운영 화면은 지금 그대로다.
-  const tabbed = !admin && Boolean(tennistown?.players.some(player => player.id === profilePlayer));
+  // 테니스타운 기록이 있는 클럽원만 경기·대회 탭을 둔다(운영 화면도 같다). 게스트는 지금 그대로다.
+  const tabbed = Boolean(tennistown?.players.some(player => player.id === profilePlayer));
   const tab = tabbed ? profileTab : "match";
   const tabs = `<div class="profile-tabs" role="tablist" aria-label="프로필 구분">${[["match", "경기"], ["tournament", "대회"]].map(([key, label]) =>
     `<button type="button" role="tab" id="profile-tab-${key}" data-profile-tab="${key}" aria-selected="${key === tab}" aria-controls="profile-panel" tabindex="${key === tab ? 0 : -1}">${label}</button>`).join("")}</div>`;
