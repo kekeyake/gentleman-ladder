@@ -505,6 +505,8 @@ details[open] > summary { margin-bottom: 10px; }
 #player-profile::backdrop { background: #1E242166; }
 .profile-top { padding: 10px 15px; border-bottom: 1px solid var(--line); position: sticky; top: 0; justify-content: space-between; background: var(--paper); }
 .profile-top h2 { margin: 0; font-size: 1.25rem; }
+/* 열 때 초점만 받는 제목(tabindex="-1")이라 테두리를 그리지 않는다. 버튼·탭의 키보드 초점 표시는 그대로다. */
+.profile-top h2:focus { outline: none; }
 .profile-body { padding: 14px; }
 .profile-ranking { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
 .profile-ranking > div { padding: 9px 12px; }
