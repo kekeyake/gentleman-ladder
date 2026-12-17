@@ -969,6 +969,12 @@ function tennistownResults(playerId) {
       : '<p class="meta">등록된 대회 성적이 없습니다.</p>'}</section>`;
 }
 
+// 출전 가능일 때 보여주는 구력 기한. 프로필 카드와 출전 확인 목록이 같은 문구를 쓴다.
+function tennistownUntil({ deadline, blockedFrom }) {
+  return blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>`
+    : deadline ? `${deadline} 대회까지` : "구력 제한 없음";
+}
+
 // 회원 프로필용. 게스트와 보관된 선수는 공개 함수가 돌려주지 않으므로 카드가 없다.
 function tennistownCard(playerId) {
   const player = tennistown?.players.find(item => item.id === playerId);
@@ -977,10 +983,8 @@ function tennistownCard(playerId) {
   const { status, tiers } = judgeWithNotes(player, tennistown.results, date);
   const card = body => `<section class="tt-card" aria-labelledby="tt-card-title"><h3 id="tt-card-title">테니스타운 복식 출전</h3>${body}</section>`;
   if (status !== "ok") return card(`<p>${status === "not_joined" ? "테니스타운 미가입" : "시작일 미등록"}</p>`);
-  const detail = ({ eligible, reasons, deadline, blockedFrom }) => !eligible ? reasons.join(", ")
-    : blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>`
-    : deadline ? `${deadline} 대회까지` : "구력 제한 없음";
-  return card(`<p class="meta">오늘(${date}) 대회 기준</p>
+  const detail = tier => tier.eligible ? tennistownUntil(tier) : tier.reasons.join(", ");
+  return card(`<p class="meta tt-card-basis"><span>테니스 시작일 ${escapeHtml(player.tt_started_on)}</span> <span>오늘(${date}) 대회 기준</span></p>
     <dl class="tt-card-tiers">${Object.entries(tiers).map(([key, tier]) => `<div${tier.eligible ? ' class="is-eligible"' : ""}><dt>${tennistownTiers[key]}</dt>
       <dd><strong>${tier.eligible ? "가능" : "불가"}</strong> <span>${detail(tier)}</span></dd></div>`).join("")}</dl>
     <p class="meta">구력 예외(최근 6개월 3회 출전, 본인 신고)와 선출·지도자 여부, 페어 조건은 직접 확인하세요.</p>`);
