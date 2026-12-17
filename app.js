@@ -1030,7 +1030,7 @@ function showPlayerProfile() {
       <section class="player-rating-summary" aria-label="선수 레이팅 요약">
         <dl class="profile-ranking player-rating-metrics">
           <div><dt>${rankLabel}</dt><dd><span class="rating-figure"><strong>${rank ?? "—"}</strong>${rank ? `<span class="rating-unit">위</span>` : ""}</span></dd></div>
-          <div><dt>레이팅 점수</dt><dd><span class="rating-figure"><strong${trend ? ` data-count-from="${Math.round(playerRating.start)}" data-count-to="${Math.round(playerRating.rating)}"` : ""}>${ratingValue ?? "—"}</strong>${ratingValue ? `<span class="rating-unit">점</span>` : ""}</span>
+          <div><dt>레이팅 점수</dt><dd><span class="rating-figure${ratingValue && Math.round(playerRating.rating) < 1000 ? " is-low" : ""}"><strong${trend ? ` data-count-from="${Math.round(playerRating.start)}" data-count-to="${Math.round(playerRating.rating)}"` : ""}>${ratingValue ?? "—"}</strong>${ratingValue ? `<span class="rating-unit">점</span>` : ""}</span>
             ${ratingValue && !placed ? `<span class="badge">배치 ${playerRating.matches}/${placementMatches}</span>` : ""}</dd></div>
         </dl>
         ${trend ? `<div class="rating-trend">${trend}<p class="meta">최근 ${recent.length}경기 ${deltaChip(recent.reduce((sum, item) => sum + item.delta, 0))}</p></div>` : ""}
@@ -1125,7 +1125,7 @@ function ratingTrend(values) {
     <path class="trend-line" d="${line}"/>
     ${dots}
     ${peak}
-    <text class="trend-now-label" x="${lastX.toFixed(1)}" y="${Math.max(12, lastY - 10).toFixed(1)}" text-anchor="end">${last.toLocaleString("ko-KR")}</text>
+    <text class="trend-now-label${last < 1000 ? " is-low" : ""}" x="${lastX.toFixed(1)}" y="${Math.max(12, lastY - 10).toFixed(1)}" text-anchor="end">${last.toLocaleString("ko-KR")}</text>
     <circle class="trend-pulse" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
     <circle class="trend-now" cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5"/>
     <circle class="trend-head" cx="${points[0][0].toFixed(1)}" cy="${points[0][1].toFixed(1)}" r="5"/>

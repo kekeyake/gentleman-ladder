@@ -526,6 +526,8 @@ details[open] > summary { margin-bottom: 10px; }
 .player-rating-metrics strong { color: var(--primary); font-size: clamp(1.55rem, 7vw, 2rem); line-height: 1.15; }
 .rating-figure { white-space: nowrap; }
 .rating-unit { margin-inline-start: 3px; color: var(--primary); font-size: .82rem; }
+/* 시작 점수 1000 미만이면 패배 점수와 같은 빨간색. 1000은 기본색이다(흰 배경 7.6:1, 요약 카드 6.7:1). */
+.rating-figure.is-low strong, .rating-figure.is-low .rating-unit, .trend-now-label.is-low { color: #9A2B2B; fill: #9A2B2B; }
 .player-rating-scope { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding: 4px 14px 8px; font-size: .75rem; }
 .player-record-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; border-block: 1px solid var(--line); margin: 10px 0; font-variant-numeric: tabular-nums; }
 .player-record-strip > div { padding: 7px 8px; }
