@@ -1,5 +1,6 @@
 import { calculateRatingDetails, matchStakes, placementMatches, scoreKind } from "./rating.js?v=rating-v10";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition } from "./positions.js?v=1";
+import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
@@ -53,6 +54,14 @@ let balls = null;
 let tennistown = null;
 const cansPerBox = 36;
 const lowBallStock = 6;
+
+const tennistownLabels = {
+  source: { tennistown: "테니스타운", national: "전국", other: "그 외" },
+  tier: { ...tennistownTiers, gold: "골드", platinum_plus: "플래티넘 이상" },
+  limit: { tier: "티어", months: "구력 개월", none: "제한 없음" },
+  result: { W: "우승", RU: "준우승", SF: "4강", QF: "8강", R16: "16강", R32: "32강", R64: "64강", R128: "128강" },
+  event_type: { md: "남복", xd: "혼복", wd: "여복", singles: "단식", team: "단체전" }
+};
 
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -1246,6 +1255,139 @@ function playerStatusFilter(player) {
   return `&archived=eq.${Boolean(player.archived)}&kind=eq.${player.kind}`;
 }
 
+// 고른 구분에 필요한 칸만 보인다. 숨긴 칸은 disabled라 저장 값에 들어가지 않는다.
+function tennistownVisible({ source, limit, pairSum }) {
+  return {
+    limit: !pairSum, tier: !pairSum && limit === "tier", months: pairSum || limit === "months",
+    main: source === "national", first: source === "tennistown"
+  };
+}
+
+const monthsLabel = pairSum => pairSum ? "합산 구력(개월)" : "구력 제한(개월)";
+
+function syncTennistownForm(form) {
+  const value = name => form.querySelector(`[name="${name}"]`).value;
+  const pairSum = form.querySelector('[name="is_pair_sum"]').checked;
+  const visible = tennistownVisible({ source: value("source"), limit: value("limit"), pairSum });
+  for (const field of form.querySelectorAll("[data-tt-field]")) {
+    field.hidden = !visible[field.dataset.ttField];
+    const control = field.querySelector("input, select");
+    if (control) control.disabled = field.hidden;
+  }
+  form.querySelector("[data-tt-months-label]").textContent = monthsLabel(pairSum);
+}
+
+function tennistownFields(result = {}) {
+  const source = result.source ?? "tennistown";
+  const pairSum = Boolean(result.is_pair_sum);
+  const limit = !result.id || result.tier ? "tier" : result.career_limit_months ? "months" : "none";
+  const visible = tennistownVisible({ source, limit, pairSum });
+  const options = (key, current) => Object.entries(tennistownLabels[key]).map(([value, label]) =>
+    `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`).join("");
+  const field = key => `data-tt-field="${key}"${visible[key] ? "" : " hidden"}`;
+  const off = key => visible[key] ? "" : " disabled";
+  const number = value => value ?? "";
+  return `<label class="field tt-date">결승일<input type="date" name="final_date" value="${escapeHtml(result.final_date ?? "")}" required></label>
+    <label class="field tt-title">대회명<input name="title" maxlength="100" value="${escapeHtml(result.title ?? "")}"></label>
+    <label class="field">대회 구분<select name="source">${options("source", source)}</select></label>
+    <label class="field">경기 방식<select name="event_type">${options("event_type", result.event_type ?? "md")}</select></label>
+    <label class="field">성적<select name="result">${options("result", result.result ?? "W")}</select></label>
+    <label class="field">참가 팀 수<input type="number" name="draw_size" min="1" inputmode="numeric" value="${number(result.draw_size)}" required></label>
+    <label class="field" ${field("main")}>본선 드로 수<input type="number" name="main_draw_size" min="1" inputmode="numeric" value="${number(result.main_draw_size)}" placeholder="비워도 됨"${off("main")}></label>
+    <label class="field tt-row-start" ${field("limit")}>등급<select name="limit">${options("limit", limit)}</select></label>
+    <label class="field tt-tier" ${field("tier")}>티어<select name="tier">${options("tier", result.tier ?? "iron")}</select></label>
+    <label class="field" ${field("months")}><span data-tt-months-label>${monthsLabel(pairSum)}</span><input type="number" name="career_limit_months" min="1" inputmode="numeric" value="${number(result.career_limit_months)}" required${off("months")}></label>
+    <p class="meta tt-wide" ${field("limit")}>구력 24개월 이하 대회는 화이트, 36개월 이하 대회는 아이언으로 넣습니다.</p>
+    <div class="tt-wide tt-checks">
+      <label class="chip"><input type="checkbox" name="is_pair_sum"${pairSum ? " checked" : ""}>페어 합산 구력</label>
+      <label class="chip" ${field("first")}><input type="checkbox" name="first_tt_entry"${result.first_tt_entry ? " checked" : ""}${off("first")}>첫 출전 입상</label>
+    </div>
+    <label class="field tt-wide">메모<input name="note" maxlength="200" value="${escapeHtml(result.note ?? "")}"></label>`;
+}
+
+function tennistownLimitText(result) {
+  if (result.tier) return tennistownLabels.tier[result.tier];
+  if (!result.career_limit_months) return "제한 없음";
+  return `${result.is_pair_sum ? "합산 " : "구력 "}${result.career_limit_months}개월`;
+}
+
+// 기록 한 건만 가진 선수를 화이트로 판정해 본다. 구력은 걸리지 않게 시작일을 대회일로 둔다.
+const judgeAlone = (result, date) =>
+  judgeTennistown({ id: result.player_id, tt_started_on: date }, [result], date).tiers.white;
+const countsAsWin = result => !judgeAlone(result, "2999-12-31").eligible;
+// 대회 종류를 빼고 성적과 팀 수만 남긴 기록
+const plainResult = result => ({
+  ...result, source: "other", tier: null, career_limit_months: null, is_pair_sum: false, event_type: "md"
+});
+
+let winDrawCache;
+// 성적별로 입상이 되기 시작하는 팀 수. 기준 숫자는 tennistown.js에만 둔다.
+function winDraws() {
+  winDrawCache ??= Object.fromEntries(["W", "RU", "SF"].map(result => [result,
+    Array.from({ length: 128 }, (_, index) => index + 1).find(draw_size =>
+      countsAsWin(plainResult({ player_id: "draw", final_date: "2026-01-01", result, draw_size })))]));
+  return winDrawCache;
+}
+
+// 오늘 대회 기준으로 입상이면 null, 아니면 이유
+function notWinReason(result) {
+  const plain = plainResult(result);
+  if (!countsAsWin(plain)) {
+    const draws = winDraws();
+    if (result.draw_size < draws.W) return `${draws.W}팀 미만이라 입상 아님`;
+    if (result.draw_size < draws.RU) return `${draws.RU}팀 미만은 우승만 입상`;
+    if (result.draw_size < draws.SF) return `${draws.SF}팀 미만은 준우승까지 입상`;
+    return "4강까지만 입상";
+  }
+  if (result.source !== "national" && !countsAsWin(result)) {
+    return result.event_type === "team" ? "단체전이라 입상 아님" : "구력 제한이 짧은 이벤트 대회라 입상 아님";
+  }
+  const { eligible, blockedFrom } = judgeAlone(plain, today());
+  return eligible ? `${blockedFrom} 대회부터 입상으로 반영` : null;
+}
+
+function tennistownRow(result) {
+  const id = escapeHtml(result.id);
+  const title = escapeHtml(result.title || "대회명 없음");
+  const label = `${escapeHtml(result.final_date)} ${title}`;
+  const draw = `${result.draw_size}팀${result.main_draw_size ? `(본선 ${result.main_draw_size})` : ""}`;
+  const reason = notWinReason(result);
+  const facts = [tennistownLabels.source[result.source], tennistownLimitText(result), tennistownLabels.event_type[result.event_type], draw,
+    ...(result.first_tt_entry ? ["첫 출전 입상"] : [])];
+  return `<li class="tt-result"><strong class="tt-result-rank${result.result === "W" ? " is-win" : ""}">${tennistownLabels.result[result.result]}</strong>
+    <span class="tt-result-title">${title}</span>
+    ${reason ? "" : '<span class="badge tt-win">입상</span>'}
+    <div class="meta tt-result-facts"><time datetime="${escapeHtml(result.final_date)}">${escapeHtml(result.final_date)}</time>
+      <span>${facts.map(fact => `<span>${fact}</span>`).join(" · ")}</span>
+      ${reason ? `<p>${reason}</p>` : ""}
+      ${result.note ? `<p>${escapeHtml(result.note)}</p>` : ""}</div>
+    <details class="ball-entry-edit tt-result-edit"><summary aria-label="${label} 기록 수정">수정</summary>
+      <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-tt-form>${tennistownFields(result)}
+        <div class="ball-entry-buttons tt-wide"><button>수정 저장</button>
+        <button type="button" class="secondary ball-entry-delete" data-click="delete-tt-result" data-id="${id}" aria-label="${label} 기록 삭제">삭제</button></div>
+      </form></details></li>`;
+}
+
+function tennistownSection(player) {
+  const id = escapeHtml(player.id);
+  const heading = `<h3 id="tt-title-${id}">테니스타운</h3>`;
+  if (!tennistown) return `<section class="tt-section" aria-labelledby="tt-title-${id}">${heading}
+    <p class="meta">테니스타운 기록을 불러오지 못했습니다. 새로고침해도 같으면 테니스타운 SQL이 적용됐는지 확인하세요.</p></section>`;
+  const results = tennistown.results.filter(result => result.player_id === player.id);
+  return `<section class="tt-section" aria-labelledby="tt-title-${id}">${heading}
+    <form class="tt-player-form" data-action="tt-player" data-id="${id}">
+      <label class="field">테니스 시작일<input type="date" name="tt_started_on" value="${escapeHtml(player.tt_started_on ?? "")}"></label>
+      <label class="chip"><input type="checkbox" name="tt_not_joined"${player.tt_not_joined ? " checked" : ""}>미가입</label>
+      <button>저장</button>
+    </form>
+    <h4>대회 성적 ${results.length}건</h4>
+    <details class="tt-add" id="tt-add-${id}" data-player-group><summary>기록 추가</summary>
+      <form class="tt-form" data-action="tt-result" data-player="${id}" data-tt-form>${tennistownFields()}
+        <div class="ball-entry-buttons tt-wide"><button>기록 추가</button></div></form></details>
+    ${results.length ? `<ul class="list tt-results">${results.map(tennistownRow).join("")}</ul>` : '<p class="meta">아직 없습니다. 4강, 8강처럼 입상이 아닌 성적도 함께 넣으세요.</p>'}
+  </section>`;
+}
+
 function playerListItem(player) {
   const isMember = player.kind === "member";
   const badge = isMember ? player.club_role || "클럽원" : "게스트";
@@ -1260,7 +1402,7 @@ function playerListItem(player) {
       ${isGuest(player) && Number.isFinite(player.start_rating) ? `<span class="meta">시작 ${player.start_rating.toLocaleString("ko-KR")}점</span>` : ""}</div>`;
   if (player.archived) return `<li><div class="player-list-row">${identity}</div>
     <p class="meta player-list-note">같은 닉네임으로 다시 등록하면 복구할 수 있습니다.</p></li>`;
-  return `<li><details class="player-manage"><summary><span class="player-list-row">${identity}
+  return `<li><details class="player-manage" id="player-manage-${id}" data-player-group><summary><span class="player-list-row">${identity}
       <span class="player-manage-label" aria-label="${name} 관리">관리</span></span></summary>
     <div class="player-controls">
       ${isMember ? `<form class="player-role-form" data-action="club-role" data-id="${id}">
@@ -1272,6 +1414,7 @@ function playerListItem(player) {
         <button>메모 저장</button>
       </form>
       <div class="player-actions">${kindButton}${archiveButton}</div>
+      ${isMember ? tennistownSection(player) : ""}
     </div></details></li>`;
 }
 
@@ -1984,6 +2127,11 @@ root.addEventListener("change", event => {
     event.target.form.querySelector("[data-guest-start]").hidden = event.target.value !== "guest";
     return;
   }
+  const tennistownForm = event.target.closest("[data-tt-form]");
+  if (tennistownForm) {
+    syncTennistownForm(tennistownForm);
+    return;
+  }
   if (event.target.id !== "meeting-select") return;
   selected = event.target.value;
   selectedRound = null;
@@ -2184,12 +2332,12 @@ root.addEventListener("submit", event => {
     }
     if (action === "tt-result") {
       const player = data.players.find(item => item.id === event.target.dataset.player);
-      if (!player || isGuest(player)) throw new Error("클럽원의 입상 기록만 저장할 수 있습니다.");
+      if (!player || isGuest(player)) throw new Error("클럽원의 대회 성적만 저장할 수 있습니다.");
       await post("tt_results", { player_id: player.id, ...tennistownPayload(form) });
     }
     if (action === "tt-result-edit") {
       const result = tennistown?.results.find(item => item.id === id);
-      if (!result) throw new Error("수정할 입상 기록이 없습니다.");
+      if (!result) throw new Error("수정할 대회 성적이 없습니다.");
       await update("tt_results", id, tennistownPayload(form), unchangedResult(result));
     }
     if (action === "meeting") {
@@ -2231,7 +2379,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
 });
 
 root.addEventListener("click", event => {
@@ -2421,11 +2569,11 @@ root.addEventListener("click", event => {
 
   if (click === "delete-tt-result") {
     const result = tennistown?.results.find(item => item.id === id);
-    if (!admin || !result || !window.confirm(`${nickname(result.player_id)} · ${result.final_date} ${result.title || "대회명 없음"} 입상 기록을 삭제할까요?`)) return;
+    if (!admin || !result || !window.confirm(`${nickname(result.player_id)} · ${result.final_date} ${result.title || "대회명 없음"} 대회 성적을 삭제할까요?`)) return;
     run(button, async () => {
       await remove("tt_results", id, unchangedResult(result));
       await load();
-    }, "입상 기록을 삭제했습니다.");
+    }, "대회 성적을 삭제했습니다.");
     return;
   }
 

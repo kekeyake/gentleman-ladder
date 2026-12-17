@@ -1023,3 +1023,49 @@ button.cal-cell.is-selected::after { background: #fff; }
   .trend-dot { transition-timing-function: ease-out; }
   .rating-spark.done .trend-pulse { animation: none; }
 }
+
+/* ───────── 테니스타운(선수 관리 패널) ─────────
+   성적을 같은 폭으로 왼쪽에 세워 결과판처럼 세로로 훑는다. */
+.tt-section { display: grid; gap: 10px; min-width: 0; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.tt-section h3, .tt-section h4, .tt-section p { margin: 0; }
+.tt-section h3 { font-size: 1rem; }
+.tt-section h4 { margin-top: 6px; font-size: .9375rem; }
+.tt-section [hidden] { display: none; }
+.tt-section .chip { min-height: var(--control-h); font-size: .9375rem; white-space: nowrap; }
+.tt-player-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.tt-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 12px 8px; }
+.tt-wide { grid-column: 1 / -1; }
+.tt-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt-add > summary {
+  list-style: none; display: inline-flex; align-items: center; min-height: var(--control-h); padding: 0 16px;
+  border: 1px solid var(--control-line-soft); border-radius: var(--radius-control);
+  background: var(--paper); color: var(--primary); font-weight: 700;
+}
+.tt-add > summary::-webkit-details-marker { display: none; }
+.tt-add > .tt-form, .tt-result-edit > .tt-form { padding: 14px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.tt-add > summary::after { content: "▾"; margin-inline-start: 6px; font-size: .7rem; transition: transform .15s; }
+.tt-add[open] > summary::after { transform: rotate(180deg); }
+.tt-result { position: relative; display: grid; grid-template-columns: 3.4em minmax(0, 1fr) 56px; align-items: start; gap: 2px 10px; }
+.tt-result-rank { font-size: .9375rem; line-height: 1.4; }
+.tt-result-rank.is-win { color: var(--primary); }
+.tt-result-title { font-size: .9375rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.tt-win { grid-row: 2; grid-column: 1; justify-self: start; margin-top: 2px; color: var(--win-ink); background: var(--win-wash); }
+.tt-result-facts { grid-row: 2; grid-column: 2 / -1; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
+.tt-result-facts time { margin-inline-end: 4px; }
+.tt-result-facts > span { display: inline-block; }
+.tt-result-facts > span > span { white-space: nowrap; }
+/* [수정]은 폼을 열어도 같은 자리에 남는다. */
+.tt-result-edit { grid-row: 3; grid-column: 1 / -1; }
+.tt-result-edit > summary { position: absolute; top: 10px; right: 0; background: var(--paper); }
+.tt-result-edit > .tt-form { margin-top: 8px; }
+.tt-title { grid-column: span 3; }
+@media (max-width: 620px) {
+  .tt-form { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
+  .tt-form select { padding-inline: 10px 28px; background-position: right 10px center; }
+  .tt-date, .tt-title { grid-column: 1 / -1; }
+  .tt-row-start { grid-column-start: 1; }
+  /* "플래티넘 이상"이 잘리지 않게 티어를 고를 때는 한 줄씩 쓴다. */
+  .tt-tier, .tt-form:has(.tt-tier:not([hidden])) .tt-row-start { grid-column: 1 / -1; }
+  .tt-player-form { grid-template-columns: minmax(0, 1fr) auto; }
+  .tt-player-form button { justify-self: start; }
+}
