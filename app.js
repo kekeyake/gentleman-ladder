@@ -1060,6 +1060,8 @@ function showPlayerProfile() {
     </div>`;
   if (opening) {
     dialog.showModal();
+    // 닫을 때의 스크롤 위치가 남아 있으면 그래프가 화면 밖에서 움직이고 끝난다. 열 때마다 맨 위에서 시작한다.
+    dialog.scrollTop = 0;
     // 열릴 때는 이름 제목에서 시작한다. 필터·전체 보기를 눌러 다시 그릴 때는 누른 버튼의 초점을 건드리지 않는다.
     dialog.querySelector("#player-profile-title").focus({ preventScroll: true });
   }
