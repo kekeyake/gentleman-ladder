@@ -44,6 +44,7 @@ let positionDrag;
 let profilePlayer;
 let correctionMatchId;
 let profileFilter = "all";
+let profileTab = "match";
 let fullProfile = false;
 let profileScrollTop = 0;
 const recentProfileMatches = 3;
@@ -960,6 +961,14 @@ function showPublicSheet() {
   if (!dialog.open) dialog.showModal();
 }
 
+// 회원 프로필 대회 탭의 성적 목록. 읽기 전용이다.
+function tennistownResults(playerId) {
+  const results = tennistown.results.filter(result => result.player_id === playerId);
+  return `<section class="tt-results-section" aria-labelledby="tt-results-title"><h3 id="tt-results-title">대회 성적${results.length ? ` ${results.length}건` : ""}</h3>
+    ${results.length ? `<ul class="list tt-results is-readonly">${results.map(result => `<li class="tt-result">${tennistownResultLine(result, false)}</li>`).join("")}</ul>`
+      : '<p class="meta">등록된 대회 성적이 없습니다.</p>'}</section>`;
+}
+
 // 회원 프로필용. 게스트와 보관된 선수는 공개 함수가 돌려주지 않으므로 카드가 없다.
 function tennistownCard(playerId) {
   const player = tennistown?.players.find(item => item.id === playerId);
@@ -1013,11 +1022,11 @@ function showPlayerProfile() {
   const ratingScope = admin
     ? `전체 래더 복식 · 게스트 ${includeGuests ? "포함" : "제외"}`
     : "공개 래더 복식 · 클럽원 순위";
-  dialog.innerHTML = `<div class="profile-top row"><div class="profile-heading">
+  const top = `<div class="profile-top row"><div class="profile-heading">
     <h2 id="player-profile-title" tabindex="-1">${matchPlayerName(profilePlayer)}${admin ? " 대진 이력" : ""}</h2>
     ${admin ? "" : '<button type="button" class="secondary profile-header-button" data-profile-ranking>전체 랭킹</button>'}</div>
-    ${admin ? '<button type="button" class="secondary" data-profile-close>닫기</button>' : '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="선수 상세 닫기"><span aria-hidden="true">×</span></button>'}</div>
-    <div class="profile-body">
+    ${admin ? '<button type="button" class="secondary" data-profile-close>닫기</button>' : '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="선수 상세 닫기"><span aria-hidden="true">×</span></button>'}</div>`;
+  const matchBody = `
       <section class="player-rating-summary" aria-label="선수 레이팅 요약">
         <dl class="profile-ranking player-rating-metrics">
           <div><dt>${rankLabel}</dt><dd><span class="rating-figure"><strong>${rank ?? "—"}</strong>${rank ? `<span class="rating-unit">위</span>` : ""}</span></dd></div>
@@ -1044,7 +1053,6 @@ function showPlayerProfile() {
       <div class="profile-sides">${Object.entries(bySide).map(([side,item]) =>
         `<div class="profile-side side-${side}"><strong>${returnSides[side]} · ${rate(item.rate)}</strong><small>${item.total}경기 · ${record(item)}</small></div>`).join("")}</div>
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
-      ${admin ? "" : tennistownCard(profilePlayer)}
       <div class="profile-history-head"><h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
         ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만" : "전체 보기"}</button>` : ""}</div>
       ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match result-${row.outcome > 0 ? "win" : row.outcome < 0 ? "loss" : "draw"}"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>
@@ -1057,7 +1065,16 @@ function showPlayerProfile() {
         </div>
         ${row.side ? `<span class="profile-match-position side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}</li>`).join("")}</ul>`
         : `<p class="muted">저장된 ${admin ? "" : "공개 "}경기 기록이 없습니다.</p>`}
-    </div>`;
+    `;
+  // 테니스타운 기록이 있는 클럽원만 경기·대회 탭을 둔다. 게스트와 운영 화면은 지금 그대로다.
+  const tabbed = !admin && Boolean(tennistown?.players.some(player => player.id === profilePlayer));
+  const tab = tabbed ? profileTab : "match";
+  const tabs = `<div class="profile-tabs" role="tablist" aria-label="프로필 구분">${[["match", "경기"], ["tournament", "대회"]].map(([key, label]) =>
+    `<button type="button" role="tab" id="profile-tab-${key}" data-profile-tab="${key}" aria-selected="${key === tab}" aria-controls="profile-panel" tabindex="${key === tab ? 0 : -1}">${label}</button>`).join("")}</div>`;
+  dialog.innerHTML = tabbed
+    ? `<div class="profile-sticky">${top}${tabs}</div>
+      <div class="profile-body" id="profile-panel" role="tabpanel" aria-labelledby="profile-tab-${tab}">${tab === "match" ? matchBody : tennistownCard(profilePlayer) + tennistownResults(profilePlayer)}</div>`
+    : `${top}<div class="profile-body">${matchBody}</div>`;
   if (opening) {
     dialog.showModal();
     // 닫을 때의 스크롤 위치가 남아 있으면 그래프가 화면 밖에서 움직이고 끝난다. 열 때마다 맨 위에서 시작한다.
@@ -1373,21 +1390,25 @@ function notWinReason(result) {
   return eligible ? `${blockedFrom} 대회부터 입상으로 반영` : null;
 }
 
-function tennistownRow(result) {
-  const id = escapeHtml(result.id);
-  const title = escapeHtml(result.title || "대회명 없음");
-  const label = `${escapeHtml(result.final_date)} ${title}`;
+// 관리자 목록과 회원 프로필이 같은 줄 구성을 쓴다. detail이 true일 때만 입상이 아닌 이유와 메모를 보여준다.
+function tennistownResultLine(result, detail) {
   const draw = `${result.draw_size}팀${result.main_draw_size ? `(본선 ${result.main_draw_size})` : ""}`;
   const reason = notWinReason(result);
   const facts = [tennistownLabels.source[result.source], tennistownLimitText(result), tennistownLabels.event_type[result.event_type], draw,
     ...(result.first_tt_entry ? ["첫 출전 입상"] : [])];
-  return `<li class="tt-result"><strong class="tt-result-rank${result.result === "W" ? " is-win" : ""}">${tennistownLabels.result[result.result]}</strong>
-    <span class="tt-result-title">${title}</span>
+  return `<strong class="tt-result-rank${result.result === "W" ? " is-win" : ""}">${tennistownLabels.result[result.result]}</strong>
+    <span class="tt-result-title">${escapeHtml(result.title || "대회명 없음")}</span>
     ${reason ? "" : '<span class="badge tt-win">입상</span>'}
-    <div class="meta tt-result-facts"><time datetime="${escapeHtml(result.final_date)}">${escapeHtml(result.final_date)}</time>
+    <div class="meta tt-result-facts"><span class="tt-result-date"><time datetime="${escapeHtml(result.final_date)}">${escapeHtml(result.final_date)}</time></span>
       <span>${facts.map(fact => `<span>${fact}</span>`).join(" · ")}</span>
-      ${reason ? `<p>${reason}</p>` : ""}
-      ${result.note ? `<p>${escapeHtml(result.note)}</p>` : ""}</div>
+      ${detail && reason ? `<p>${reason}</p>` : ""}
+      ${detail && result.note ? `<p>${escapeHtml(result.note)}</p>` : ""}</div>`;
+}
+
+function tennistownRow(result) {
+  const id = escapeHtml(result.id);
+  const label = `${escapeHtml(result.final_date)} ${escapeHtml(result.title || "대회명 없음")}`;
+  return `<li class="tt-result">${tennistownResultLine(result, true)}
     <details class="ball-entry-edit tt-result-edit"><summary aria-label="${label} 기록 수정">수정</summary>
       <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-tt-form>${tennistownFields(result)}
         <div class="ball-entry-buttons tt-wide"><button>수정 저장</button>
@@ -2264,6 +2285,26 @@ function highlightCorrectionCard(event) {
 }
 
 root.addEventListener("focusin", highlightCorrectionCard);
+
+// 탭을 바꾸면 새 화면을 맨 위에서 보여주고, 초점은 눌렀던 탭에 둔다.
+function switchProfileTab(tab) {
+  if (tab === profileTab) return;
+  profileTab = tab;
+  showPlayerProfile();
+  const dialog = root.querySelector("#player-profile");
+  dialog.scrollTop = 0;
+  dialog.querySelector(`[data-profile-tab="${tab}"]`)?.focus({ preventScroll: true });
+}
+
+root.addEventListener("keydown", event => {
+  const tab = event.target.closest?.("[data-profile-tab]");
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const keys = [...root.querySelectorAll("[data-profile-tab]")].map(button => button.dataset.profileTab);
+  const at = keys.indexOf(tab.dataset.profileTab);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : (at + (event.key === "ArrowRight" ? 1 : -1) + keys.length) % keys.length;
+  switchProfileTab(keys[next]);
+});
 root.addEventListener("close", event => {
   if (event.target.id === "public-sheet") {
     publicSheet = null;
@@ -2593,6 +2634,11 @@ root.addEventListener("click", event => {
     }
     return;
   }
+  const profileTabButton = event.target.closest("[data-profile-tab]");
+  if (profileTabButton) {
+    switchProfileTab(profileTabButton.dataset.profileTab);
+    return;
+  }
   const profileButton = event.target.closest("[data-player-profile], [data-profile-close], [data-profile-filter], [data-profile-full], [data-profile-jump]");
   if (profileButton) {
     if (profileButton.dataset.profileJump) {
@@ -2617,6 +2663,7 @@ root.addEventListener("click", event => {
     }
     if (profileButton.dataset.playerProfile) {
       profilePlayer = profileButton.dataset.playerProfile;
+      profileTab = "match";
       profileFilter = "all";
       fullProfile = false;
     }

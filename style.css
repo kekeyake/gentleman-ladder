@@ -1052,7 +1052,7 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-result-title { font-size: .9375rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .tt-win { grid-row: 2; grid-column: 1; justify-self: start; margin-top: 2px; color: var(--win-ink); background: var(--win-wash); }
 .tt-result-facts { grid-row: 2; grid-column: 2 / -1; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
-.tt-result-facts time { margin-inline-end: 4px; }
+.tt-result-date { margin-inline-end: 4px; }
 .tt-result-facts > span { display: inline-block; }
 .tt-result-facts > span > span { white-space: nowrap; }
 /* [수정]은 폼을 열어도 같은 자리에 남는다. */
@@ -1108,3 +1108,25 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-card-tiers dd { display: grid; grid-template-columns: 3em minmax(0, 1fr); margin: 0; }
 .tt-card-tiers dd strong { color: var(--muted); }
 .tt-card-tiers .is-eligible dd strong { color: var(--primary); }
+
+/* ───────── 회원 프로필 탭 ─────────
+   헤더와 탭을 한 덩어리로 위에 붙인다. 아래의 전체·래더·일반 버튼(채운 토글)과 겹쳐 보이지 않게 탭은 밑줄로 표시한다. */
+.profile-sticky { position: sticky; top: 0; z-index: 3; background: var(--paper); border-bottom: 1px solid var(--line); }
+.profile-sticky > .profile-top { position: static; border-bottom: 0; }
+.profile-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 15px; }
+.profile-tabs button {
+  min-height: var(--control-h); padding: 0 8px; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 1rem;
+}
+.profile-tabs button:hover:not(:disabled) { background: transparent; color: var(--ink); }
+.profile-tabs button:focus-visible { outline-offset: -3px; }
+.profile-tabs button[aria-selected="true"], .profile-tabs button[aria-selected="true"]:hover:not(:disabled) { border-bottom-color: var(--primary); color: var(--primary); }
+.profile-body > .tt-card:first-child { margin-top: 0; }
+.tt-results-section { margin-top: 18px; }
+.tt-results-section h3 { margin: 0 0 4px; font-size: 1rem; }
+.tt-results-section p { margin: 4px 0 0; }
+.tt-results.is-readonly .tt-result { grid-template-columns: 3.4em minmax(0, 1fr); }
+/* 휴대폰에서는 날짜를 따로 한 줄에 두고, 그 아래에 구분·등급·방식·팀 수를 둔다. */
+@media (max-width: 620px) {
+  .tt-result-facts > .tt-result-date { display: block; margin-inline-end: 0; }
+}
