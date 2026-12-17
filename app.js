@@ -2136,8 +2136,10 @@ function importSchedule(meeting, input) {
       const mode = { 래더: "ladder", 일반: "casual", ladder: "ladder", casual: "casual" };
       const modeLabel = values[4];
       if (!Object.hasOwn(mode, modeLabel)) throw new Error("모드는 래더 또는 일반으로 입력하세요.");
-      if (!/^\d+$/.test(round)) throw new Error("순서는 숫자로 입력하세요.");
-      const columns = new Map([["round", round], ["court", court], ["mode", mode[modeLabel]]]);
+      // AI가 "1순서", "2번째"처럼 써도 숫자로 읽는다.
+      const roundNumber = round.match(/^(\d+)\s*(?:순서|번째)?$/)?.[1];
+      if (!roundNumber) throw new Error("순서는 1, 2, 3처럼 숫자로 입력하세요.");
+      const columns = new Map([["round", roundNumber], ["court", court], ["mode", mode[modeLabel]]]);
       for (const [position, [key]] of matchPositions.entries()) {
         const name = values[position];
         if (!playerIds.has(name)) throw new Error(`참가 명단에 없는 선수입니다 (${name}).`);
@@ -2174,7 +2176,7 @@ function schedulePrompt(meeting, rounds = 4) {
     `기본 요청: ${request}. 별도 요청을 추가하면 그 요청을 따라줘.`,
     "고정 페어는 함께 쉬거나 같은 팀으로 경기하게 해줘. 각 팀의 1번 열에는 듀스(포), 2번 열에는 애드(백) 선수를 넣어줘. 같은 순서에 선수나 코트를 중복 배정하지 말고, 가능한 한 출전 횟수와 대기 시간을 고르게 해줘.",
     existing.length ? `기존 대진은 유지하고 번호와 배정이 겹치지 않는 추가 경기만 출력해줘.\n${existing.join("\n")}` : "",
-    "결과는 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로 사용해줘. 모드는 래더 또는 일반으로 써줘.",
+    "결과는 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로 사용해줘. 모드는 래더 또는 일반으로 쓰고, 순서 열에는 1, 2, 3처럼 숫자만 써줘.",
     importHeader
   ].filter(Boolean).join("\n");
 }
