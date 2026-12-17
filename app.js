@@ -974,7 +974,7 @@ function tennistownCard(playerId) {
   const player = tennistown?.players.find(item => item.id === playerId);
   if (!player) return "";
   const date = today();
-  const { status, tiers } = judgeTennistown(player, tennistown.results, date);
+  const { status, tiers } = judgeWithNotes(player, tennistown.results, date);
   const card = body => `<section class="tt-card" aria-labelledby="tt-card-title"><h3 id="tt-card-title">테니스타운 복식 출전</h3>${body}</section>`;
   if (status !== "ok") return card(`<p>${status === "not_joined" ? "테니스타운 미가입" : "시작일 미등록"}</p>`);
   const detail = ({ eligible, reasons, deadline, blockedFrom }) => !eligible ? reasons.join(", ")
@@ -1373,7 +1373,7 @@ function winDraws() {
   return winDrawCache;
 }
 
-// 오늘 대회 기준으로 입상이면 null, 아니면 이유
+// 드로수와 대회 종류로 본 입상 인정 여부. 입상으로 인정되면 null, 아니면 이유. 날짜와는 무관하다.
 function notWinReason(result) {
   const plain = plainResult(result);
   if (!countsAsWin(plain)) {
@@ -1386,12 +1386,18 @@ function notWinReason(result) {
   if (result.source !== "national" && !countsAsWin(result)) {
     return result.event_type === "team" ? "단체전이라 입상 아님" : "구력 제한이 짧은 이벤트 대회라 입상 아님";
   }
-  const { eligible, blockedFrom } = judgeAlone(plain, today());
-  return eligible ? `${blockedFrom} 대회부터 입상으로 반영` : null;
+  return null;
+}
+
+// 입상으로 인정되는 기록이 대회일 15일 전 규칙 때문에 아직 판정에서 빠지면, 반영되는 첫 대회일. 이미 반영 중이면 null.
+function winCountsFrom(result) {
+  const { eligible, blockedFrom } = judgeAlone(plainResult(result), today());
+  return eligible ? blockedFrom : null;
 }
 
 // 관리자 목록과 회원 프로필이 같은 줄 구성을 쓴다. detail이 true일 때만 입상이 아닌 이유와 메모를 보여준다.
 function tennistownResultLine(result, detail) {
+  const countsFrom = notWinReason(result) ? null : winCountsFrom(result);
   const draw = `${result.draw_size}팀${result.main_draw_size ? `(본선 ${result.main_draw_size})` : ""}`;
   const reason = notWinReason(result);
   const facts = [tennistownLabels.source[result.source], tennistownLimitText(result), tennistownLabels.event_type[result.event_type], draw,
@@ -1399,7 +1405,7 @@ function tennistownResultLine(result, detail) {
   return `<strong class="tt-result-rank${result.result === "W" ? " is-win" : ""}">${tennistownLabels.result[result.result]}</strong>
     <span class="tt-result-title">${escapeHtml(result.title || "대회명 없음")}</span>
     ${reason ? "" : '<span class="badge tt-win">입상</span>'}
-    <div class="meta tt-result-facts"><span class="tt-result-date"><time datetime="${escapeHtml(result.final_date)}">${escapeHtml(result.final_date)}</time></span>
+    <div class="meta tt-result-facts"><span class="tt-result-date"><time datetime="${escapeHtml(result.final_date)}">${escapeHtml(result.final_date)}</time>${countsFrom ? ` · <span class="tt-win-note">${countsFrom.slice(5)}부터 반영</span>` : ""}</span>
       <span>${facts.map(fact => `<span>${fact}</span>`).join(" · ")}</span>
       ${detail && reason ? `<p>${reason}</p>` : ""}
       ${detail && result.note ? `<p>${escapeHtml(result.note)}</p>` : ""}</div>`;
@@ -1443,9 +1449,25 @@ const tennistownPairRules = {
   silver: "일반 입상자끼리는 페어로 나갈 수 없습니다. 전국 16강도 일반 입상자로 봅니다."
 };
 
-function tennistownPairCount(tier, counts) {
-  if (tier === "bronze") return `테린이 입상 ${counts.beginner}회`;
-  if (tier === "silver") return `일반 입상 ${counts.open}회${counts.nationalR16 ? ", 전국 16강" : ""}`;
+const firstEntryNote = "(첫 출전 입상 2회로 계산)";
+
+// 첫 출전 입상은 브론즈·실버에서 2회로 센다. tennistown.js의 문구는 이 사실을 알려주지 않으므로, 첫 출전 표시를 뺀 판정과
+// 비교해 영향을 받은 이유와 횟수에만 덧붙인다. 판정 결과(가능/불가, 횟수)는 tennistown.js가 준 그대로다.
+function judgeWithNotes(player, results, date) {
+  const judged = judgeTennistown(player, results, date);
+  if (judged.status !== "ok" || !results.some(result => result.player_id === player.id && result.first_tt_entry)) return { ...judged, doubled: {} };
+  const plain = judgeTennistown(player, results.map(result => result.first_tt_entry ? { ...result, first_tt_entry: false } : result), date);
+  for (const key of ["bronze", "silver"]) {
+    const own = reason => !reason.startsWith("상위 티어");
+    judged.tiers[key].reasons = judged.tiers[key].reasons.map(reason =>
+      own(reason) && !plain.tiers[key].reasons.includes(reason) ? reason + firstEntryNote : reason);
+  }
+  return { ...judged, doubled: { beginner: judged.counts.beginner !== plain.counts.beginner, open: judged.counts.open !== plain.counts.open } };
+}
+
+function tennistownPairCount(tier, counts, doubled) {
+  if (tier === "bronze") return `테린이 입상 ${counts.beginner}회${doubled.beginner ? firstEntryNote : ""}`;
+  if (tier === "silver") return `일반 입상 ${counts.open}회${doubled.open ? firstEntryNote : ""}${counts.nationalR16 ? ", 전국 16강" : ""}`;
   return "";
 }
 
@@ -1455,7 +1477,7 @@ function tennistownCheckResult() {
   if (!date) return '<p class="meta">대회일을 고르세요.</p>';
   const groups = { eligible: [], blocked: [], no_start: [], not_joined: [] };
   for (const player of tennistown.players) {
-    const { status, tiers, counts } = judgeTennistown(player, tennistown.results, date);
+    const { status, tiers, counts, doubled } = judgeWithNotes(player, tennistown.results, date);
     const name = `<strong>${escapeHtml(player.nickname)}</strong>`;
     if (status !== "ok") {
       groups[status].push(`<li>${escapeHtml(player.nickname)}</li>`);
@@ -1466,7 +1488,7 @@ function tennistownCheckResult() {
       groups.blocked.push(`<li>${name} <span class="meta">${reasons.join(", ")}</span></li>`);
       continue;
     }
-    const pairCount = tennistownPairCount(tier, counts);
+    const pairCount = tennistownPairCount(tier, counts, doubled);
     groups.eligible.push(`<li>${name}${pairCount ? ` <span class="meta">${pairCount}</span>` : ""}
       ${blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>` : ""}</li>`);
   }

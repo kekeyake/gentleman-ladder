@@ -1130,3 +1130,4 @@ button.cal-cell.is-selected::after { background: #fff; }
 @media (max-width: 620px) {
   .tt-result-facts > .tt-result-date { display: block; margin-inline-end: 0; }
 }
+.tt-win-note { color: var(--muted); font-size: .75rem; }
