@@ -482,6 +482,59 @@ function saveTennistownEntry(entryId, updatedAt, entry, players) {
   });
 }
 
+const isDoublesType = type => ["md", "xd", "wd"].includes(type);
+
+// 폼 하나로 저장할 출전 정보와 연결 선수를 정한다. current는 이미 저장된 줄(새로 만들면 없음)이고, playerId는 이 폼을 연 선수다.
+// 파트너는 복식에서만 둘 수 있다. 폼에 파트너 칸이 없으면(복식) 지금 연결을 그대로 둔다.
+// removed는 이 저장으로 기록에서 빠지는 파트너(클럽원)의 닉네임이다.
+function tennistownPlan(form, playerId, current) {
+  const { first_tt_entry, ...entry } = tennistownPayload(form);
+  const linked = current ? tennistown.results.filter(item => item.entry_id === current.entry_id && item.player_id !== playerId) : [];
+  let outside = current?.outside_partner ?? "", others = linked.map(item => item.player_id);
+  if (!isDoublesType(entry.event_type)) {
+    outside = "";
+    others = [];
+  } else if (form.has("partner_player")) {
+    const choice = String(form.get("partner_player"));
+    if (choice === "__out") {
+      outside = String(form.get("outside_partner") ?? "").trim();
+      if (!outside) throw new Error("클럽 밖 파트너 이름을 입력하세요.");
+      if (outside.length > 50) throw new Error("클럽 밖 파트너 이름은 50자 이하로 입력하세요.");
+      others = [];
+    } else if (choice) {
+      const partner = data.players.find(item => item.id === choice);
+      if (!partner || partner.kind !== "member" || choice === playerId || (partner.archived && !others.includes(choice))) {
+        throw new Error("파트너는 보관되지 않은 클럽원만 고를 수 있습니다.");
+      }
+      outside = "";
+      others = [choice];
+    } else {
+      outside = "";
+      others = [];
+    }
+  }
+  // 첫 출전 표시는 이 폼의 선수 것만 바꾼다. 이미 연결된 파트너는 값을 보내지 않아 그대로 두고, 테니스타운이 아닌 대회면 모두 끈다.
+  const off = entry.source !== "tennistown";
+  const partners = others.map(id => linked.some(item => item.player_id === id) && !off ? { player_id: id } : { player_id: id, first_tt_entry: false });
+  return {
+    entry: { ...entry, outside_partner: outside },
+    players: [{ player_id: playerId, first_tt_entry }, ...partners],
+    removed: linked.filter(item => !others.includes(item.player_id)).map(item => nickname(item.player_id))
+  };
+}
+
+// 저장하면 연결된 파트너의 기록에서 이 대회가 빠질 때만 묻는다. 규칙에 어긋난 입력은 여기서 막지 않고 저장 단계에서 알린다.
+function confirmPartnerRemoval(action, form, dataset) {
+  if (action !== "tt-result" && action !== "tt-result-edit") return true;
+  try {
+    const current = action === "tt-result-edit" ? tennistownRecord(dataset.id, dataset.player) : undefined;
+    const { removed } = tennistownPlan(form, current?.player_id ?? dataset.player, current);
+    return !removed.length || window.confirm(`${removed.join(", ")} 님의 기록에서 이 대회가 지워집니다. 저장할까요?`);
+  } catch {
+    return true;
+  }
+}
+
 // 운영과 회원 모두 { players, results } 모양이다. SQL 적용 전이거나 읽지 못하면 null이다.
 async function loadTennistown() {
   try {
@@ -2490,6 +2543,7 @@ root.addEventListener("submit", event => {
     }, "모임을 취소했습니다.");
     return;
   }
+  if (!confirmPartnerRemoval(action, form, event.target.dataset)) return;
   run(event.submitter, async () => {
     if (action === "public-positions") {
       const match = data.matches.find(item => item.id === id);
@@ -2630,19 +2684,14 @@ root.addEventListener("submit", event => {
     if (action === "tt-result") {
       const player = data.players.find(item => item.id === event.target.dataset.player);
       if (!player || isGuest(player)) throw new Error("클럽원의 대회 성적만 저장할 수 있습니다.");
-      const { first_tt_entry, ...entry } = tennistownPayload(form);
-      await saveTennistownEntry(null, null, entry, [{ player_id: player.id, first_tt_entry }]);
+      const { entry, players } = tennistownPlan(form, player.id);
+      await saveTennistownEntry(null, null, entry, players);
     }
     if (action === "tt-result-edit") {
       const result = tennistownRecord(id, event.target.dataset.player);
       if (!result) throw new Error("수정할 대회 성적이 없습니다.");
-      const { first_tt_entry, ...entry } = tennistownPayload(form);
-      // 이 패널 선수의 첫 출전 표시만 바꾼다. 연결된 다른 선수는 값을 보내지 않아 그대로 두고, 이미 있는 파트너 정보도 돌려 보낸다.
-      // 테니스타운이 아닌 대회로 바꾸면 모든 연결 선수의 첫 출전 표시를 끈다.
-      const players = tennistown.results.filter(item => item.entry_id === result.entry_id).map(item =>
-        entry.source !== "tennistown" ? { player_id: item.player_id, first_tt_entry: false }
-          : item.player_id === result.player_id ? { player_id: item.player_id, first_tt_entry } : { player_id: item.player_id });
-      await saveTennistownEntry(result.entry_id, result.updated_at, { ...entry, outside_partner: result.outside_partner ?? "" }, players);
+      const { entry, players } = tennistownPlan(form, result.player_id, result);
+      await saveTennistownEntry(result.entry_id, result.updated_at, entry, players);
     }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
