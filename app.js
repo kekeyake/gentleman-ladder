@@ -365,7 +365,7 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
-    if (result?.code === "23505" && result.message?.includes("ladder_tt_results_first_entry_key")) {
+    if (result?.code === "23505" && result.message?.includes("ladder_tt_entry_players_first_entry_key")) {
       throw new Error("첫 출전 입상은 선수당 1건만 등록할 수 있습니다.");
     }
     if (result?.code === "23505") throw new Error("이미 등록된 닉네임 또는 코트 순서입니다.");
@@ -376,7 +376,7 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
       if (path.endsWith("/ladder_save_public_positions")) throw new Error("운영진이 리턴 자리 SQL을 적용하면 저장할 수 있습니다.");
       if (/\/ladder_cancel_(match|round|all)$/.test(path)) throw new Error("대진 취소 SQL을 먼저 적용하세요.");
       if (path.endsWith("/ladder_manage_meeting")) throw new Error("모임 취소·삭제 SQL을 먼저 적용하세요.");
-      if (/\/ladder_(tt_results|public_tennistown)(\?|$)/.test(path)) throw new Error("테니스타운 SQL을 먼저 적용하세요.");
+      if (/\/ladder_(tt_entries|tt_entry_players|tt_save_entry|public_tennistown)(\?|$)/.test(path)) throw new Error("테니스타운 SQL을 먼저 적용하세요.");
       throw new Error("DB 초기 설정이 필요합니다. Supabase에서 setup.sql을 실행하세요.");
     }
     throw new Error(result?.message || result?.msg || result?.error_description || "요청을 처리할 수 없습니다.");
@@ -386,11 +386,11 @@ async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
 
 const rest = (table, query = "", options = {}) => api("/rest/v1/ladder_" + table + query, options);
 
-async function adminRecords(table, order) {
+async function adminRecords(table, order, select = "") {
   const pageSize = 500;
   const records = [];
   for (let offset = 0; ; offset += pageSize) {
-    const page = await rest(table, `?order=${order},id.asc&limit=${pageSize}&offset=${offset}`);
+    const page = await rest(table, `?${select ? `select=${select}&` : ""}order=${order},id.asc&limit=${pageSize}&offset=${offset}`);
     records.push(...page);
     if (page.length < pageSize) return records;
   }
@@ -452,13 +452,43 @@ async function loadBalls() {
   }
 }
 
+// 출전 1건(연결 선수 목록 포함)을 선수별 기록 줄로 펼친다. 회원 공개 함수가 주는 줄과 같은 모양이다:
+// id는 출전 id이므로 페어를 이루는 두 줄은 id가 같다. 줄은 entry_id + player_id로 구분한다.
+// 줄에는 출전의 updated_at(수정·삭제 충돌 확인용)과 outside_partner(수정할 때 그대로 돌려 보냄)도 남긴다.
+function tennistownRows(entries) {
+  const rows = [];
+  for (const { ladder_tt_entry_players: links = [], ...entry } of entries) {
+    const sorted = [...links].sort((a, b) => a.player_id.localeCompare(b.player_id));
+    for (const link of sorted) {
+      const other = sorted.find(item => item.player_id !== link.player_id);
+      const partner = entry.outside_partner ? { name: entry.outside_partner }
+        : other ? { player_id: other.player_id, nickname: nickname(other.player_id) } : null;
+      rows.push({ ...entry, entry_id: entry.id, player_id: link.player_id, first_tt_entry: link.first_tt_entry, partner });
+    }
+  }
+  return rows;
+}
+
+// 기록 한 줄은 entry_id + player_id로 찾는다(페어는 두 줄이 같은 id를 가진다).
+const tennistownRecord = (entryId, playerId) =>
+  tennistown?.results.find(item => item.entry_id === entryId && item.player_id === playerId);
+
+// 만들기·수정은 저장 함수 하나로 출전과 연결 선수를 한 번에 저장한다(수정은 읽었을 때의 updated_at이 같을 때만).
+// players는 [{ player_id, first_tt_entry? }]이고 first_tt_entry를 빼면 그 선수의 기존 값을 그대로 둔다.
+function saveTennistownEntry(entryId, updatedAt, entry, players) {
+  return api("/rest/v1/rpc/ladder_tt_save_entry", {
+    method: "POST",
+    body: { p_entry_id: entryId, p_expected_updated_at: updatedAt, p_entry: entry, p_players: players }
+  });
+}
+
 // 운영과 회원 모두 { players, results } 모양이다. SQL 적용 전이거나 읽지 못하면 null이다.
 async function loadTennistown() {
   try {
     if (!admin) return await api("/rest/v1/rpc/ladder_public_tennistown", { method: "POST", body: {}, auth: false });
     return {
       players: data.players.filter(player => !player.archived && !isGuest(player)),
-      results: await adminRecords("tt_results", "final_date.desc")
+      results: tennistownRows(await adminRecords("tt_entries", "final_date.desc", "*,ladder_tt_entry_players(player_id,first_tt_entry)"))
     };
   } catch {
     return null;
@@ -1451,13 +1481,13 @@ function tennistownResultLine(result, detail) {
 }
 
 function tennistownRow(result) {
-  const id = escapeHtml(result.id);
+  const id = escapeHtml(result.entry_id), playerId = escapeHtml(result.player_id);
   const label = `${escapeHtml(result.final_date)} ${escapeHtml(result.title || "대회명 없음")}`;
   return `<li class="tt-result">${tennistownResultLine(result, true)}
     <details class="ball-entry-edit tt-result-edit"><summary aria-label="${label} 기록 수정">수정</summary>
-      <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-tt-form>${tennistownFields(result)}
+      <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-player="${playerId}" data-tt-form>${tennistownFields(result)}
         <div class="ball-entry-buttons tt-wide"><button>수정 저장</button>
-        <button type="button" class="secondary ball-entry-delete" data-click="delete-tt-result" data-id="${id}" aria-label="${label} 기록 삭제">삭제</button></div>
+        <button type="button" class="secondary ball-entry-delete" data-click="delete-tt-result" data-id="${id}" data-player="${playerId}" aria-label="${label} 기록 삭제">삭제</button></div>
       </form></details></li>`;
 }
 
@@ -2600,12 +2630,19 @@ root.addEventListener("submit", event => {
     if (action === "tt-result") {
       const player = data.players.find(item => item.id === event.target.dataset.player);
       if (!player || isGuest(player)) throw new Error("클럽원의 대회 성적만 저장할 수 있습니다.");
-      await post("tt_results", { player_id: player.id, ...tennistownPayload(form) });
+      const { first_tt_entry, ...entry } = tennistownPayload(form);
+      await saveTennistownEntry(null, null, entry, [{ player_id: player.id, first_tt_entry }]);
     }
     if (action === "tt-result-edit") {
-      const result = tennistown?.results.find(item => item.id === id);
+      const result = tennistownRecord(id, event.target.dataset.player);
       if (!result) throw new Error("수정할 대회 성적이 없습니다.");
-      await update("tt_results", id, tennistownPayload(form), unchangedResult(result));
+      const { first_tt_entry, ...entry } = tennistownPayload(form);
+      // 이 패널 선수의 첫 출전 표시만 바꾼다. 연결된 다른 선수는 값을 보내지 않아 그대로 두고, 이미 있는 파트너 정보도 돌려 보낸다.
+      // 테니스타운이 아닌 대회로 바꾸면 모든 연결 선수의 첫 출전 표시를 끈다.
+      const players = tennistown.results.filter(item => item.entry_id === result.entry_id).map(item =>
+        entry.source !== "tennistown" ? { player_id: item.player_id, first_tt_entry: false }
+          : item.player_id === result.player_id ? { player_id: item.player_id, first_tt_entry } : { player_id: item.player_id });
+      await saveTennistownEntry(result.entry_id, result.updated_at, { ...entry, outside_partner: result.outside_partner ?? "" }, players);
     }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
@@ -2849,10 +2886,10 @@ root.addEventListener("click", event => {
   }
 
   if (click === "delete-tt-result") {
-    const result = tennistown?.results.find(item => item.id === id);
+    const result = tennistownRecord(id, button.dataset.player);
     if (!admin || !result || !window.confirm(`${nickname(result.player_id)} · ${result.final_date} ${result.title || "대회명 없음"} 대회 성적을 삭제할까요?`)) return;
     run(button, async () => {
-      await remove("tt_results", id, unchangedResult(result));
+      await remove("tt_entries", result.entry_id, unchangedResult(result));
       await load();
     }, "대회 성적을 삭제했습니다.");
     return;
