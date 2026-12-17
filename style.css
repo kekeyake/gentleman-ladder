@@ -1090,10 +1090,13 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-result-edit > summary { position: absolute; top: 10px; right: 0; background: var(--paper); }
 .tt-result-edit > .tt-form { margin-top: 8px; }
 .tt-title { grid-column: span 3; }
+/* 파트너는 경기 방식 바로 아래 한 줄을 쓴다. 클럽 밖 이름 칸은 그 옆에 붙는다. */
+.tt-partner { grid-column: 1 / span 2; }
+.tt-partner-name { grid-column: span 2; }
 @media (max-width: 620px) {
   .tt-form { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
   .tt-form select { padding-inline: 10px 28px; background-position: right 10px center; }
-  .tt-date, .tt-title { grid-column: 1 / -1; }
+  .tt-date, .tt-title, .tt-partner, .tt-partner-name { grid-column: 1 / -1; }
   .tt-row-start { grid-column-start: 1; }
   /* "플래티넘 이상"이 잘리지 않게 티어를 고를 때는 한 줄씩 쓴다. */
   .tt-tier, .tt-form:has(.tt-tier:not([hidden])) .tt-row-start { grid-column: 1 / -1; }

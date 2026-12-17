@@ -1422,10 +1422,11 @@ function playerStatusFilter(player) {
 }
 
 // 고른 구분에 필요한 칸만 보인다. 숨긴 칸은 disabled라 저장 값에 들어가지 않는다.
-function tennistownVisible({ source, limit, pairSum }) {
+function tennistownVisible({ source, limit, pairSum, eventType, partner }) {
   return {
     limit: !pairSum, tier: !pairSum && limit === "tier", months: pairSum || limit === "months",
-    main: source === "national", first: source === "tennistown"
+    main: source === "national", first: source === "tennistown",
+    partner: isDoublesType(eventType), outside: isDoublesType(eventType) && partner === "__out"
   };
 }
 
@@ -1434,7 +1435,9 @@ const monthsLabel = pairSum => pairSum ? "합산 구력(개월)" : "구력 제�
 function syncTennistownForm(form) {
   const value = name => form.querySelector(`[name="${name}"]`).value;
   const pairSum = form.querySelector('[name="is_pair_sum"]').checked;
-  const visible = tennistownVisible({ source: value("source"), limit: value("limit"), pairSum });
+  const visible = tennistownVisible({
+    source: value("source"), limit: value("limit"), pairSum, eventType: value("event_type"), partner: value("partner_player")
+  });
   for (const field of form.querySelectorAll("[data-tt-field]")) {
     field.hidden = !visible[field.dataset.ttField];
     const control = field.querySelector("input, select");
@@ -1443,11 +1446,27 @@ function syncTennistownForm(form) {
   form.querySelector("[data-tt-months-label]").textContent = monthsLabel(pairSum);
 }
 
-function tennistownFields(result = {}) {
+// 파트너 칸의 현재 선택: 클럽원이면 선수 id, 클럽 밖이면 "__out", 없으면 빈 값.
+function tennistownPartnerChoice(result) {
+  if (result.partner?.player_id) return result.partner.player_id;
+  return result.partner?.name || result.outside_partner ? "__out" : "";
+}
+
+function tennistownPartnerOptions(result, playerId) {
+  const choice = tennistownPartnerChoice(result);
+  const members = data.players.filter(player => player.kind === "member" && player.id !== playerId && (!player.archived || player.id === choice))
+    .sort((a, b) => a.nickname.localeCompare(b.nickname, "ko"));
+  const option = (value, label) => `<option value="${escapeHtml(value)}"${value === choice ? " selected" : ""}>${label}</option>`;
+  return [option("", "없음"), ...members.map(player => option(player.id, escapeHtml(player.nickname) + (player.archived ? " (보관)" : ""))),
+    option("__out", "클럽 밖 선수")].join("");
+}
+
+function tennistownFields(result = {}, playerId = "") {
   const source = result.source ?? "tennistown";
   const pairSum = Boolean(result.is_pair_sum);
   const limit = !result.id || result.tier ? "tier" : result.career_limit_months ? "months" : "none";
-  const visible = tennistownVisible({ source, limit, pairSum });
+  const eventType = result.event_type ?? "md";
+  const visible = tennistownVisible({ source, limit, pairSum, eventType, partner: tennistownPartnerChoice(result) });
   const options = (key, current) => Object.entries(tennistownLabels[key]).map(([value, label]) =>
     `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`).join("");
   const field = key => `data-tt-field="${key}"${visible[key] ? "" : " hidden"}`;
@@ -1456,9 +1475,11 @@ function tennistownFields(result = {}) {
   return `<label class="field tt-date">결승일<input type="date" name="final_date" value="${escapeHtml(result.final_date ?? "")}" required></label>
     <label class="field tt-title">대회명<input name="title" maxlength="100" value="${escapeHtml(result.title ?? "")}"></label>
     <label class="field">대회 구분<select name="source">${options("source", source)}</select></label>
-    <label class="field">경기 방식<select name="event_type">${options("event_type", result.event_type ?? "md")}</select></label>
+    <label class="field">경기 방식<select name="event_type">${options("event_type", eventType)}</select></label>
     <label class="field">성적<select name="result">${options("result", result.result ?? "W")}</select></label>
     <label class="field">참가 팀 수<input type="number" name="draw_size" min="1" inputmode="numeric" value="${number(result.draw_size)}" required></label>
+    <label class="field tt-partner" ${field("partner")}>파트너<select name="partner_player"${off("partner")}>${tennistownPartnerOptions(result, playerId)}</select></label>
+    <label class="field tt-partner-name" ${field("outside")}>클럽 밖 파트너 이름<input name="outside_partner" maxlength="50" value="${escapeHtml(result.partner?.name ?? result.outside_partner ?? "")}"${off("outside")}></label>
     <label class="field" ${field("main")}>본선 드로 수<input type="number" name="main_draw_size" min="1" inputmode="numeric" value="${number(result.main_draw_size)}" placeholder="비워도 됨"${off("main")}></label>
     <label class="field tt-row-start" ${field("limit")}>등급<select name="limit">${options("limit", limit)}</select></label>
     <label class="field tt-tier" ${field("tier")}>티어<select name="tier">${options("tier", result.tier ?? "iron")}</select></label>
@@ -1522,7 +1543,9 @@ function tennistownResultLine(result, detail) {
   const countsFrom = notWinReason(result) ? null : winCountsFrom(result);
   const draw = `${result.draw_size}팀${result.main_draw_size ? `(본선 ${result.main_draw_size})` : ""}`;
   const reason = notWinReason(result);
-  const facts = [tennistownLabels.source[result.source], tennistownLimitText(result), tennistownLabels.event_type[result.event_type], draw,
+  const partner = result.partner?.nickname ?? result.partner?.name;
+  const facts = [tennistownLabels.source[result.source], tennistownLimitText(result), tennistownLabels.event_type[result.event_type],
+    ...(partner ? [`페어 ${escapeHtml(partner)}`] : []), draw,
     ...(result.first_tt_entry ? ["첫 출전 입상"] : [])];
   return `<strong class="tt-result-rank${result.result === "W" ? " is-win" : ""}">${tennistownLabels.result[result.result]}</strong>
     <span class="tt-result-title">${escapeHtml(result.title || "대회명 없음")}</span>
@@ -1538,7 +1561,7 @@ function tennistownRow(result) {
   const label = `${escapeHtml(result.final_date)} ${escapeHtml(result.title || "대회명 없음")}`;
   return `<li class="tt-result">${tennistownResultLine(result, true)}
     <details class="ball-entry-edit tt-result-edit"><summary aria-label="${label} 기록 수정">수정</summary>
-      <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-player="${playerId}" data-tt-form>${tennistownFields(result)}
+      <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-player="${playerId}" data-tt-form>${tennistownFields(result, result.player_id)}
         <div class="ball-entry-buttons tt-wide"><button>수정 저장</button>
         <button type="button" class="secondary ball-entry-delete" data-click="delete-tt-result" data-id="${id}" data-player="${playerId}" aria-label="${label} 기록 삭제">삭제</button></div>
       </form></details></li>`;
@@ -1560,7 +1583,7 @@ function tennistownSection(player) {
     </form>
     <h4>대회 성적 ${results.length}건</h4>
     <details class="tt-add" id="tt-add-${id}" data-player-group><summary>기록 추가</summary>
-      <form class="tt-form" data-action="tt-result" data-player="${id}" data-tt-form>${tennistownFields()}
+      <form class="tt-form" data-action="tt-result" data-player="${id}" data-tt-form>${tennistownFields({}, player.id)}
         <div class="ball-entry-buttons tt-wide"><button>기록 추가</button></div></form></details>
     ${results.length ? `<ul class="list tt-results">${results.map(tennistownRow).join("")}</ul>` : '<p class="meta">아직 없습니다. 4강, 8강처럼 입상이 아닌 성적도 함께 넣으세요.</p>'}
   </section>`;
@@ -2936,7 +2959,7 @@ root.addEventListener("click", event => {
 
   if (click === "delete-tt-result") {
     const result = tennistownRecord(id, button.dataset.player);
-    if (!admin || !result || !window.confirm(`${nickname(result.player_id)} · ${result.final_date} ${result.title || "대회명 없음"} 대회 성적을 삭제할까요?`)) return;
+    if (!admin || !result || !window.confirm(`${nickname(result.player_id)} · ${result.final_date} ${result.title || "대회명 없음"} 대회 성적을 삭제할까요?${result.partner?.player_id ? `\n파트너 ${result.partner.nickname}님과 두 사람 기록에서 모두 지워집니다.` : ""}`)) return;
     run(button, async () => {
       await remove("tt_entries", result.entry_id, unchangedResult(result));
       await load();
