@@ -960,6 +960,23 @@ function showPublicSheet() {
   if (!dialog.open) dialog.showModal();
 }
 
+// 회원 프로필용. 게스트와 보관된 선수는 공개 함수가 돌려주지 않으므로 카드가 없다.
+function tennistownCard(playerId) {
+  const player = tennistown?.players.find(item => item.id === playerId);
+  if (!player) return "";
+  const date = today();
+  const { status, tiers } = judgeTennistown(player, tennistown.results, date);
+  const card = body => `<section class="tt-card" aria-labelledby="tt-card-title"><h3 id="tt-card-title">테니스타운 복식 출전</h3>${body}</section>`;
+  if (status !== "ok") return card(`<p>${status === "not_joined" ? "테니스타운 미가입" : "시작일 미등록"}</p>`);
+  const detail = ({ eligible, reasons, deadline, blockedFrom }) => !eligible ? reasons.join(", ")
+    : blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>`
+    : deadline ? `${deadline} 대회까지` : "구력 제한 없음";
+  return card(`<p class="meta">오늘(${date}) 대회 기준</p>
+    <dl class="tt-card-tiers">${Object.entries(tiers).map(([key, tier]) => `<div${tier.eligible ? ' class="is-eligible"' : ""}><dt>${tennistownTiers[key]}</dt>
+      <dd><strong>${tier.eligible ? "가능" : "불가"}</strong> <span>${detail(tier)}</span></dd></div>`).join("")}</dl>
+    <p class="meta">구력 예외(최근 6개월 3회 출전, 본인 신고)와 선출·지도자 여부, 페어 조건은 직접 확인하세요.</p>`);
+}
+
 function showPlayerProfile() {
   const dialog = root.querySelector("#player-profile");
   const rows = playerHistory(data, profilePlayer, profileFilter);
@@ -1026,6 +1043,7 @@ function showPlayerProfile() {
       <div class="profile-sides">${Object.entries(bySide).map(([side,item]) =>
         `<div class="profile-side side-${side}"><strong>${returnSides[side]} · ${rate(item.rate)}</strong><small>${item.total}경기 · ${record(item)}</small></div>`).join("")}</div>
       <p class="meta">승률은 무승부를 제외합니다.${summary.total - bySide.ad.total - bySide.deuce.total > 0 ? " 자리 미기록 경기는 자리별 집계에서 제외됩니다." : ""}</p>
+      ${admin ? "" : tennistownCard(profilePlayer)}
       <div class="profile-history-head"><h3>${admin || fullProfile ? "전체 경기 기록" : "최근 경기"}</h3>
         ${!admin && rows.length > recentProfileMatches ? `<button type="button" class="secondary" data-profile-full aria-controls="profile-history" aria-expanded="${fullProfile}">${fullProfile ? "최근 3경기만" : "전체 보기"}</button>` : ""}</div>
       ${rows.length ? `<ul class="list profile-history" id="profile-history">${admin ? rows.map(adminHistoryRow).join("") : (fullProfile ? rows : rows.slice(0, recentProfileMatches)).map((row, index) => `<li class="profile-match result-${row.outcome > 0 ? "win" : row.outcome < 0 ? "loss" : "draw"}"${index === recentProfileMatches ? ' tabindex="-1" data-profile-more' : ""}>

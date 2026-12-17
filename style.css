@@ -1095,3 +1095,15 @@ button.cal-cell.is-selected::after { background: #fff; }
 @media (max-width: 620px) {
   .tt-check-controls, .tt-check-groups { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ───────── 테니스타운 카드(회원 프로필) ───────── */
+.tt-card { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; word-break: keep-all; overflow-wrap: anywhere; }
+.tt-card h3 { margin: 0; font-size: 1rem; }
+.tt-card p { margin: 4px 0 0; }
+.tt-card-tiers { margin: 8px 0; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.tt-card-tiers > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); padding: 7px 0; border-top: 1px solid var(--line); }
+.tt-card-tiers > div:last-child { border-bottom: 1px solid var(--line); }
+.tt-card-tiers dt { font-weight: 700; }
+.tt-card-tiers dd { display: grid; grid-template-columns: 3em minmax(0, 1fr); margin: 0; }
+.tt-card-tiers dd strong { color: var(--muted); }
+.tt-card-tiers .is-eligible dd strong { color: var(--primary); }
