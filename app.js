@@ -52,6 +52,8 @@ let showRatingGuests = false;
 let registrationReview;
 let balls = null;
 let tennistown = null;
+// 출전 확인에서 고른 대회일과 티어. 대회일이 null이면 오늘이다.
+let tennistownCheck = { date: null, tier: "white" };
 const cansPerBox = 36;
 const lowBallStock = 6;
 
@@ -1202,7 +1204,7 @@ function playerPanel() {
     ["registered-guests", "게스트", data.players.filter(player => !player.archived && isGuest(player))],
     ["archived-players", "보관된 선수", data.players.filter(player => player.archived)]
   ];
-  return `<section class="panel" id="player-registration"><h2>선수 등록</h2>
+  return `${tennistownCheckPanel()}<section class="panel" id="player-registration"><h2>선수 등록</h2>
     <datalist id="club-roles">${[...roles].map(role => `<option value="${escapeHtml(role)}"></option>`).join("")}</datalist>
     <form data-action="player" class="stack">
       <div class="grid"><label class="field">닉네임<input name="nickname" required maxlength="30"></label>
@@ -1368,11 +1370,13 @@ function tennistownRow(result) {
       </form></details></li>`;
 }
 
+const tennistownLoadError = '<p class="meta">테니스타운 기록을 불러오지 못했습니다. 새로고침해도 같으면 테니스타운 SQL이 적용됐는지 확인하세요.</p>';
+
 function tennistownSection(player) {
   const id = escapeHtml(player.id);
   const heading = `<h3 id="tt-title-${id}">테니스타운</h3>`;
   if (!tennistown) return `<section class="tt-section" aria-labelledby="tt-title-${id}">${heading}
-    <p class="meta">테니스타운 기록을 불러오지 못했습니다. 새로고침해도 같으면 테니스타운 SQL이 적용됐는지 확인하세요.</p></section>`;
+    ${tennistownLoadError}</section>`;
   const results = tennistown.results.filter(result => result.player_id === player.id);
   return `<section class="tt-section" aria-labelledby="tt-title-${id}">${heading}
     <form class="tt-player-form" data-action="tt-player" data-id="${id}">
@@ -1386,6 +1390,68 @@ function tennistownSection(player) {
         <div class="ball-entry-buttons tt-wide"><button>기록 추가</button></div></form></details>
     ${results.length ? `<ul class="list tt-results">${results.map(tennistownRow).join("")}</ul>` : '<p class="meta">아직 없습니다. 4강, 8강처럼 입상이 아닌 성적도 함께 넣으세요.</p>'}
   </section>`;
+}
+
+const tennistownPairRules = {
+  bronze: "페어는 두 사람의 테린이 입상을 합쳐 2회 이하여야 합니다.",
+  silver: "일반 입상자끼리는 페어로 나갈 수 없습니다. 전국 16강도 일반 입상자로 봅니다."
+};
+
+function tennistownPairCount(tier, counts) {
+  if (tier === "bronze") return `테린이 입상 ${counts.beginner}회`;
+  if (tier === "silver") return `일반 입상 ${counts.open}회${counts.nationalR16 ? ", 전국 16강" : ""}`;
+  return "";
+}
+
+function tennistownCheckResult() {
+  const { tier } = tennistownCheck;
+  const date = tennistownCheck.date ?? today();
+  if (!date) return '<p class="meta">대회일을 고르세요.</p>';
+  const groups = { eligible: [], blocked: [], no_start: [], not_joined: [] };
+  for (const player of tennistown.players) {
+    const { status, tiers, counts } = judgeTennistown(player, tennistown.results, date);
+    const name = `<strong>${escapeHtml(player.nickname)}</strong>`;
+    if (status !== "ok") {
+      groups[status].push(`<li>${escapeHtml(player.nickname)}</li>`);
+      continue;
+    }
+    const { eligible, reasons, blockedFrom } = tiers[tier];
+    if (!eligible) {
+      groups.blocked.push(`<li>${name} <span class="meta">${reasons.join(", ")}</span></li>`);
+      continue;
+    }
+    const pairCount = tennistownPairCount(tier, counts);
+    groups.eligible.push(`<li>${name}${pairCount ? ` <span class="meta">${pairCount}</span>` : ""}
+      ${blockedFrom ? `<span class="tt-check-until">${blockedFrom} 대회부터 불가</span>` : ""}</li>`);
+  }
+  const group = (key, label, empty) => `<section data-tt-group="${key}"><h3>${label} ${groups[key].length}명</h3>
+    ${key === "eligible" && groups.eligible.length && tennistownPairRules[tier] ? `<p class="meta">${tennistownPairRules[tier]}</p>` : ""}
+    ${groups[key].length ? `<ul class="list">${groups[key].join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`;
+  const unknown = [["no_start", "시작일 미등록"], ["not_joined", "테니스타운 미가입"]].filter(([key]) => groups[key].length)
+    .map(([key, label]) => `<section data-tt-group="${key}"><h3>${label} ${groups[key].length}명</h3><ul class="tt-check-names">${groups[key].join("")}</ul></section>`).join("");
+  return `<div class="tt-check-groups">${group("eligible", "출전 가능", "나갈 수 있는 클럽원이 없습니다.")}
+    ${group("blocked", "출전 불가", "불가인 클럽원이 없습니다.")}</div>
+    ${unknown ? `<div class="tt-check-groups tt-check-unknown">${unknown}</div>` : ""}
+    <p class="meta">구력 예외(최근 6개월 3회 출전, 본인 신고)와 선출·지도자 여부는 직접 확인하세요.</p>`;
+}
+
+function tennistownCheckPanel() {
+  const tiers = Object.entries(tennistownTiers).map(([key, label]) =>
+    `<button type="button" data-tt-tier="${key}" aria-pressed="${key === tennistownCheck.tier}">${label}</button>`).join("");
+  return `<section class="panel tt-check-panel" id="tt-check-panel"><details id="tt-check" data-player-group>
+    <summary><h2>테니스타운 출전 확인</h2></summary>
+    ${tennistown ? `<div class="tt-check-controls"><label class="field">대회일<input type="date" data-tt-date value="${tennistownCheck.date ?? today()}"></label>
+      <div class="tt-tiers" role="group" aria-label="복식 티어">${tiers}</div></div>
+    <div id="tt-check-result">${tennistownCheckResult()}</div>` : tennistownLoadError}
+  </details></section>`;
+}
+
+// 아래 선수 등록에 입력 중인 내용이 지워지지 않게 명단만 다시 그린다.
+function updateTennistownCheck() {
+  for (const button of root.querySelectorAll("[data-tt-tier]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.ttTier === tennistownCheck.tier));
+  }
+  root.querySelector("#tt-check-result").innerHTML = tennistownCheckResult();
 }
 
 function playerListItem(player) {
@@ -2127,6 +2193,11 @@ root.addEventListener("change", event => {
     event.target.form.querySelector("[data-guest-start]").hidden = event.target.value !== "guest";
     return;
   }
+  if (event.target.matches("[data-tt-date]")) {
+    tennistownCheck.date = event.target.value;
+    updateTennistownCheck();
+    return;
+  }
   const tennistownForm = event.target.closest("[data-tt-form]");
   if (tennistownForm) {
     syncTennistownForm(tennistownForm);
@@ -2394,6 +2465,12 @@ root.addEventListener("click", event => {
     for (const group of list.querySelectorAll("[data-round-group]")) {
       group.hidden = selectedRound !== null && Number(group.dataset.roundGroup) !== selectedRound;
     }
+    return;
+  }
+  const tierButton = event.target.closest("[data-tt-tier]");
+  if (tierButton) {
+    tennistownCheck.tier = tierButton.dataset.ttTier;
+    updateTennistownCheck();
     return;
   }
   const sheetButton = event.target.closest("[data-public-sheet], [data-sheet-close], [data-calendar-month], [data-calendar-pick], [data-meeting-step]");
