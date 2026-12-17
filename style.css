@@ -1044,7 +1044,14 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-section h4 { margin-top: 6px; font-size: .9375rem; }
 .tt-section [hidden] { display: none; }
 .tt-section .chip { min-height: var(--control-h); font-size: .9375rem; white-space: nowrap; }
-.tt-player-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.tt-player-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 12px 8px; }
+/* 아이폰 사파리는 날짜 입력의 높이와 글자 위치를 따로 그리므로, 이 패널의 날짜 칸과 체크 칸은 44px로 고정하고 글자를 세로 가운데에 둔다. */
+.tt-player-form input[type="date"], .tt-form input[type="date"] {
+  display: block; -webkit-appearance: none; appearance: none;
+  height: var(--control-h); min-height: var(--control-h); padding-block: 0; line-height: calc(var(--control-h) - 2px);
+}
+.tt-player-form input[type="date"]::-webkit-date-and-time-value, .tt-form input[type="date"]::-webkit-date-and-time-value { min-height: 1.3em; text-align: start; }
+.tt-player-form .chip, .tt-checks .chip { height: var(--control-h); }
 .tt-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 12px 8px; }
 .tt-wide { grid-column: 1 / -1; }
 .tt-checks { display: flex; flex-wrap: wrap; gap: 8px; }
