@@ -2327,6 +2327,26 @@ root.addEventListener("keydown", event => {
   const next = event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : (at + (event.key === "ArrowRight" ? 1 : -1) + keys.length) % keys.length;
   switchProfileTab(keys[next]);
 });
+// 다이얼로그가 열려 있는 동안 뒤 화면을 고정한다. 터치 기기는 body를 고정(position: fixed)해 아이폰 사파리에서도
+// 뒤 화면이 스크롤되지 않게 하고, 닫을 때 스크롤 위치를 되돌린다. 열고 닫는 곳마다 부르지 않고, 다이얼로그의
+// open 속성과 화면을 다시 그리는 것(다이얼로그가 사라짐)을 한곳에서 본다.
+let scrollLockY = null;
+function syncScrollLock() {
+  const locked = Boolean(root.querySelector("dialog[open]"));
+  if (locked && scrollLockY === null) {
+    scrollLockY = window.scrollY;
+    document.body.style.setProperty("--scroll-lock-top", `-${scrollLockY}px`);
+    document.body.classList.add("scroll-locked");
+  } else if (!locked && scrollLockY !== null) {
+    const y = scrollLockY;
+    scrollLockY = null;
+    document.body.classList.remove("scroll-locked");
+    document.body.style.removeProperty("--scroll-lock-top");
+    window.scrollTo({ top: y, behavior: "instant" });
+  }
+}
+new MutationObserver(syncScrollLock).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+
 root.addEventListener("close", event => {
   if (event.target.id === "public-sheet") {
     publicSheet = null;

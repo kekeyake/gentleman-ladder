@@ -27,6 +27,11 @@
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
 html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
+/* 터치 기기(아이폰 사파리 포함)는 overflow만으로 뒤 화면이 막히지 않아 body를 고정한다. 위치는 app.js가 복원한다. */
+@media (pointer: coarse) {
+  body.scroll-locked { position: fixed; top: var(--scroll-lock-top, 0); inset-inline: 0; width: 100%; }
+}
+dialog { overscroll-behavior: contain; }
 body { margin: 0; background: var(--canvas); color: var(--ink); color-scheme: only light; }
 a { color: inherit; }
 button, input, select { font: inherit; }
