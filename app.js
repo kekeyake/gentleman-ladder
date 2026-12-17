@@ -895,6 +895,7 @@ function publicView() {
       <div class="meeting-tools">
         <button type="button" class="secondary" data-public-sheet="roster">참가 명단 ${rosterPlayers(meeting).length}명</button>
         ${ballButton}
+        ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">테니스타운 출전</button>' : ""}
       </div>
     </section>${matchList(meeting, false)}
     ${sheet}
@@ -956,9 +957,14 @@ function showPublicSheet() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!dialog || !publicSheet || !meeting) return;
   dialog.innerHTML = publicSheet === "calendar" ? calendarSheet()
-    : publicSheet === "roster" ? rosterSheet(meeting) : ballSheet(meeting);
+    : publicSheet === "roster" ? rosterSheet(meeting)
+    : publicSheet === "tennistown" ? tennistownSheet() : ballSheet(meeting);
   dialog.dataset.sheet = publicSheet;
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    // 닫기 전 스크롤이 남지 않도록 열 때마다 맨 위에서 시작한다.
+    dialog.scrollTop = 0;
+  }
 }
 
 // 회원 프로필 대회 탭의 성적 목록. 읽기 전용이다.
@@ -1539,14 +1545,24 @@ function tennistownCheckResult() {
 }
 
 function tennistownCheckPanel() {
-  const tiers = Object.entries(tennistownTiers).map(([key, label]) =>
-    `<button type="button" data-tt-tier="${key}" aria-pressed="${key === tennistownCheck.tier}">${label}</button>`).join("");
   return `<section class="panel tt-check-panel" id="tt-check-panel"><details id="tt-check" data-player-group>
     <summary><h2>테니스타운 출전 확인</h2></summary>
-    ${tennistown ? `<div class="tt-check-controls"><label class="field">대회일<input type="date" data-tt-date value="${tennistownCheck.date ?? today()}"></label>
-      <div class="tt-tiers" role="group" aria-label="복식 티어">${tiers}</div></div>
-    <div id="tt-check-result">${tennistownCheckResult()}</div>` : tennistownLoadError}
+    ${tennistown ? tennistownCheckBody() : tennistownLoadError}
   </details></section>`;
+}
+
+// 대회일·티어 선택과 결과. 운영 화면 패널과 회원 화면 다이얼로그가 같은 마크업을 쓴다(읽기 전용).
+function tennistownCheckBody() {
+  const tiers = Object.entries(tennistownTiers).map(([key, label]) =>
+    `<button type="button" data-tt-tier="${key}" aria-pressed="${key === tennistownCheck.tier}">${label}</button>`).join("");
+  return `<div class="tt-check-controls"><label class="field">대회일<input type="date" data-tt-date value="${tennistownCheck.date ?? today()}"></label>
+      <div class="tt-tiers" role="group" aria-label="복식 티어">${tiers}</div></div>
+    <div id="tt-check-result">${tennistownCheckResult()}</div>`;
+}
+
+// 회원 화면의 "테니스타운 출전" 다이얼로그. 공개 함수가 주는 클럽원(게스트 제외)만 나온다.
+function tennistownSheet() {
+  return sheetFrame("테니스타운 출전 확인", tennistownCheckBody());
 }
 
 // 아래 선수 등록에 입력 중인 내용이 지워지지 않게 명단만 다시 그린다.
@@ -2675,6 +2691,8 @@ root.addEventListener("click", event => {
     if (sheet) {
       publicSheet = sheet;
       calendarMonth = null;
+      // 출전 확인은 열 때마다 오늘 대회일, 화이트부터 보여준다.
+      if (sheet === "tennistown") tennistownCheck = { date: null, tier: "white" };
     }
     showPublicSheet();
     root.querySelector("#public-sheet-title")?.focus({ preventScroll: true });

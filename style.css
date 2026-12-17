@@ -903,6 +903,8 @@ body:has(.admin-nav) main { padding-top: 20px; }
 .meeting-status { justify-content: center; gap: 8px; }
 .meeting-time { font-weight: 700; font-variant-numeric: tabular-nums; }
 .meeting-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+/* 버튼이 3개일 때 단어 중간에서 줄이 꺾이지 않게 한다. */
+.meeting-tools > button { word-break: keep-all; padding-inline: 6px; line-height: 1.25; }
 
 .public-sheet {
   width: min(100% - 24px, 440px); max-height: min(86vh, 720px);
@@ -1118,6 +1120,9 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-check-person { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .tt-check-start { color: var(--muted); font-size: .78rem; font-weight: 500; }
 .tt-check-side { margin-inline-start: auto; text-align: end; font-size: .88rem; }
+/* 회원 화면 다이얼로그는 폭이 좁아 한 열로 쓴다. */
+#public-sheet .tt-check-controls, #public-sheet .tt-check-groups { grid-template-columns: minmax(0, 1fr); }
+#public-sheet #tt-check-result { padding-bottom: 4px; }
 .tt-check-names { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
   .tt-check-controls, .tt-check-groups { grid-template-columns: minmax(0, 1fr); }
