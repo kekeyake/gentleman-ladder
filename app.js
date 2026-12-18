@@ -1498,10 +1498,11 @@ function tennistownLimitText(result) {
   return `${result.is_pair_sum ? "합산 " : "구력 "}${result.career_limit_months}개월`;
 }
 
-// 기록 한 건만 가진 선수를 화이트로 판정해 본다. 구력은 걸리지 않게 시작일을 대회일로 둔다.
-const judgeAlone = (result, date) =>
-  judgeTennistown({ id: result.player_id, tt_started_on: date }, [result], date).tiers.white;
-const countsAsWin = result => !judgeAlone(result, "2999-12-31").eligible;
+// 기록 한 건만 가진 선수를 판정해 본다. 구력은 걸리지 않게 시작일을 대회일로 둔다.
+// 입상 배지와 반영일은 아이언 기준이다(이벤트 = 12개월 이하는 아이언부터 제외). 화이트는 6개월 이하만 제외한다.
+const judgeAlone = (result, date, tier = "iron") =>
+  judgeTennistown({ id: result.player_id, tt_started_on: date }, [result], date).tiers[tier];
+const countsAsWin = (result, tier = "iron") => !judgeAlone(result, "2999-12-31", tier).eligible;
 // 대회 종류를 빼고 성적과 팀 수만 남긴 기록
 const plainResult = result => ({
   ...result, source: "other", tier: null, career_limit_months: null, is_pair_sum: false, event_type: "md"
@@ -1527,7 +1528,9 @@ function notWinReason(result) {
     return "4강까지만 입상";
   }
   if (result.source !== "national" && !countsAsWin(result)) {
-    return result.event_type === "team" ? "단체전이라 입상 아님" : "구력 제한이 짧은 이벤트 대회라 입상 아님";
+    if (result.event_type === "team") return "단체전이라 판정 제외";
+    // 6개월 초과 12개월 이하: 아이언 이상 판정에서만 빠지고 화이트에서는 입상으로 센다.
+    return countsAsWin(result, "white") ? "1년 미만 이벤트라 아이언 이상 판정 제외(화이트에는 반영)" : "이벤트 대회라 판정 제외";
   }
   return null;
 }
