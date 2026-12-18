@@ -58,6 +58,13 @@ let tennistownCheck = { date: null, tier: "white" };
 const cansPerBox = 36;
 const lowBallStock = 6;
 
+// 대회 성적 목록의 방식 필터. 복식(남복·혼복·여복) / 단식 / 전체이고 단체전은 전체에서만 보인다.
+// 줄을 숨기고 보이기만 하며 출전 카드와 판정은 필터와 상관없이 전체 기록으로 계산한다.
+const tennistownTypeGroup = type => isDoublesType(type) ? "double" : type === "singles" ? "single" : "team";
+const tennistownTypeLabels = { double: "복식", single: "단식", all: "전체" };
+const tennistownTypeShows = (group, choice) => choice === "all" || group === choice;
+// 고른 방식: 프로필은 열 때마다 복식으로 돌아가고(아래 프로필 열기에서 지움), 운영 [관리] 패널은 저장 뒤 다시 그려도 유지한다.
+const tennistownTypeChoice = new Map();
 const tennistownLabels = {
   source: { tennistown: "테니스타운", national: "전국", other: "그 외" },
   tier: { ...tennistownTiers, gold: "골드", platinum_plus: "플래티넘 이상" },
@@ -1072,11 +1079,35 @@ function showPublicSheet() {
   }
 }
 
+// 목록 위의 방식 필터와 목록 아래의 "기록이 없습니다" 문구. key는 고른 값을 기억하는 이름이다.
+function tennistownTypeFilter(results, key) {
+  const choice = tennistownTypeChoice.get(key) ?? "double";
+  const count = group => group === "all" ? results.length : results.filter(result => tennistownTypeGroup(result.event_type) === group).length;
+  return `<div class="rating-segment tt-type-filter" role="group" aria-label="경기 방식" data-tt-type-key="${escapeHtml(key)}">
+    ${Object.entries(tennistownTypeLabels).map(([group, label]) =>
+      `<button type="button" class="secondary" data-tt-type-filter="${group}" aria-pressed="${group === choice}">${label} ${count(group)}</button>`).join("")}</div>`;
+}
+
+function tennistownTypeEmpty(results, key) {
+  const choice = tennistownTypeChoice.get(key) ?? "double";
+  const none = !results.some(result => tennistownTypeShows(tennistownTypeGroup(result.event_type), choice));
+  return `<p class="meta tt-type-empty" role="status"${none ? "" : " hidden"}>${tennistownTypeLabels[choice]} 기록이 없습니다.</p>`;
+}
+
+// 방금 저장한 기록이 고른 필터에 가려지지 않게 한다. 단식을 추가하거나 방식을 단식으로 바꿨는데 복식 목록에서 사라지면 저장이 안 된 것처럼 보인다.
+function revealTennistownRecord(playerId, eventType) {
+  const key = `admin:${playerId}`;
+  if (!tennistownTypeShows(tennistownTypeGroup(eventType), tennistownTypeChoice.get(key) ?? "double")) tennistownTypeChoice.set(key, "all");
+}
+
+const tennistownTypeRow = (result, key, line) => `<li class="tt-result" data-tt-type="${tennistownTypeGroup(result.event_type)}"${
+  tennistownTypeShows(tennistownTypeGroup(result.event_type), tennistownTypeChoice.get(key) ?? "double") ? "" : " hidden"}>${line}`;
+
 // 회원 프로필 대회 탭의 성적 목록. 읽기 전용이다.
 function tennistownResults(playerId) {
   const results = tennistown.results.filter(result => result.player_id === playerId);
   return `<section class="tt-results-section" aria-labelledby="tt-results-title"><h3 id="tt-results-title">대회 성적${results.length ? ` ${results.length}건` : ""}</h3>
-    ${results.length ? `<ul class="list tt-results is-readonly">${results.map(result => `<li class="tt-result">${tennistownResultLine(result, false)}</li>`).join("")}</ul>`
+    ${results.length ? `${tennistownTypeFilter(results, `profile:${playerId}`)}<ul class="list tt-results is-readonly">${results.map(result => `${tennistownTypeRow(result, `profile:${playerId}`, tennistownResultLine(result, false))}</li>`).join("")}</ul>${tennistownTypeEmpty(results, `profile:${playerId}`)}`
       : '<p class="meta">등록된 대회 성적이 없습니다.</p>'}</section>`;
 }
 
@@ -1581,10 +1612,10 @@ function tennistownResultLine(result, detail) {
       ${detail && result.note ? `<p>${escapeHtml(result.note)}</p>` : ""}</div>`;
 }
 
-function tennistownRow(result) {
+function tennistownRow(result, key) {
   const id = escapeHtml(result.entry_id), playerId = escapeHtml(result.player_id);
   const label = `${escapeHtml(result.final_date)} ${escapeHtml(result.title || "대회명 없음")}`;
-  return `<li class="tt-result">${tennistownResultLine(result, true)}
+  return `${tennistownTypeRow(result, key, tennistownResultLine(result, true))}
     <details class="ball-entry-edit tt-result-edit"><summary aria-label="${label} 기록 수정">수정</summary>
       <form class="tt-form" data-action="tt-result-edit" data-id="${id}" data-player="${playerId}" data-tt-form>${tennistownFields(result, result.player_id)}
         <div class="ball-entry-buttons tt-wide"><button>수정 저장</button>
@@ -1610,7 +1641,7 @@ function tennistownSection(player) {
     <details class="tt-add" id="tt-add-${id}" data-player-group><summary>기록 추가</summary>
       <form class="tt-form" data-action="tt-result" data-player="${id}" data-tt-form>${tennistownFields({}, player.id)}
         <div class="ball-entry-buttons tt-wide"><button>기록 추가</button></div></form></details>
-    ${results.length ? `<ul class="list tt-results">${results.map(tennistownRow).join("")}</ul>` : '<p class="meta">아직 없습니다. 4강, 8강처럼 입상이 아닌 성적도 함께 넣으세요.</p>'}
+    ${results.length ? `${tennistownTypeFilter(results, `admin:${player.id}`)}<ul class="list tt-results">${results.map(result => tennistownRow(result, `admin:${player.id}`)).join("")}</ul>${tennistownTypeEmpty(results, `admin:${player.id}`)}` : '<p class="meta">아직 없습니다. 4강, 8강처럼 입상이 아닌 성적도 함께 넣으세요.</p>'}
   </section>`;
 }
 
@@ -2734,12 +2765,14 @@ root.addEventListener("submit", event => {
       if (!player || isGuest(player)) throw new Error("클럽원의 대회 성적만 저장할 수 있습니다.");
       const { entry, players } = tennistownPlan(form, player.id);
       await saveTennistownEntry(null, null, entry, players);
+      revealTennistownRecord(player.id, entry.event_type);
     }
     if (action === "tt-result-edit") {
       const result = tennistownRecord(id, event.target.dataset.player);
       if (!result) throw new Error("수정할 대회 성적이 없습니다.");
       const { entry, players } = tennistownPlan(form, result.player_id, result);
       await saveTennistownEntry(result.entry_id, result.updated_at, entry, players);
+      revealTennistownRecord(result.player_id, entry.event_type);
     }
     if (action === "meeting") {
       const [meeting] = await post("meetings", {
@@ -2795,6 +2828,21 @@ root.addEventListener("click", event => {
     for (const group of list.querySelectorAll("[data-round-group]")) {
       group.hidden = selectedRound !== null && Number(group.dataset.roundGroup) !== selectedRound;
     }
+    return;
+  }
+  const typeFilter = event.target.closest("[data-tt-type-filter]");
+  if (typeFilter) {
+    const section = typeFilter.closest("section"), choice = typeFilter.dataset.ttTypeFilter;
+    tennistownTypeChoice.set(typeFilter.closest("[data-tt-type-key]").dataset.ttTypeKey, choice);
+    for (const button of section.querySelectorAll("[data-tt-type-filter]")) button.setAttribute("aria-pressed", String(button === typeFilter));
+    let shown = 0;
+    for (const row of section.querySelectorAll("li[data-tt-type]")) {
+      row.hidden = !tennistownTypeShows(row.dataset.ttType, choice);
+      if (!row.hidden) shown += 1;
+    }
+    const empty = section.querySelector(".tt-type-empty");
+    empty.textContent = `${tennistownTypeLabels[choice]} 기록이 없습니다.`;
+    empty.hidden = shown > 0;
     return;
   }
   const tierButton = event.target.closest("[data-tt-tier]");
@@ -2930,6 +2978,7 @@ root.addEventListener("click", event => {
     if (profileButton.dataset.playerProfile) {
       profilePlayer = profileButton.dataset.playerProfile;
       profileTab = "match";
+      for (const key of tennistownTypeChoice.keys()) if (key.startsWith("profile:")) tennistownTypeChoice.delete(key);
       profileFilter = "all";
       fullProfile = false;
     }

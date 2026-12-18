@@ -1188,3 +1188,7 @@ button.cal-cell.is-selected::after { background: #fff; }
   .tt-result-facts > .tt-result-date { display: block; margin-inline-end: 0; }
 }
 .tt-win-note { color: var(--muted); font-size: .75rem; }
+.tt-type-filter { max-width: 360px; margin: 8px 0 4px; }
+.tt-type-empty { margin: 8px 0 0; }
+.tt-type-filter button { min-height: var(--control-h); font-size: .875rem; }
+.tt-results li[hidden] { display: none; }
