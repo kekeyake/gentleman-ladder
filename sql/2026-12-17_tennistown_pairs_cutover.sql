@@ -9,6 +9,7 @@ drop trigger if exists ladder_tt_results_mirror on public.ladder_tt_results;
 drop function if exists public.ladder_tt_results_mirror();
 
 revoke insert, update, delete on public.ladder_tt_results from authenticated;
+revoke insert, update, delete on public.ladder_tt_results from anon;
 
 -- 전환이 끝났다는 표시. 2026-12-17_tennistown_pairs.sql을 다시 실행해도 임시 트리거를 만들지 않게 한다.
 comment on table public.ladder_tt_entries is 'cutover 2026-12-17: 옛 테이블 ladder_tt_results는 읽기 전용';
