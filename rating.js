@@ -189,13 +189,13 @@ export function calculateRatings(data) {
   return calculateRatingDetails(data).ratings;
 }
 
-// 경기 전 예상 승률과 판돈(6:4 기준 대략값).
 // 대진 초안용 가벼운 예상 승률. matchStakes()의 expectedA와 같은 값을 점수 변동 계산 없이 낸다.
 export function teamExpected({ standings }, teamA, teamB, players = []) {
   const take = id => standings.get(id) ?? freshStanding(players.find(player => player.id === id) ?? { id });
   return expectedScore(teamAverage(teamA.map(take)), teamAverage(teamB.map(take))).expected;
 }
 
+// 경기 전 예상 승률과 판돈(6:4 기준 대략값).
 export function matchStakes({ standings }, match, players = []) {
   const take = id => ({ ...(standings.get(id) ?? freshStanding(players.find(player => player.id === id) ?? { id })) });
   const teamA = [take(match.a1), take(match.a2)];
