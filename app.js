@@ -65,8 +65,13 @@ let showRatingGuests = false;
 let registrationReview;
 let balls = null;
 let tennistown = null;
-// 출전 확인에서 고른 대회일과 티어. 대회일이 null이면 오늘이다.
-let tennistownCheck = { date: null, tier: "white" };
+// 출전 확인에서 고른 대회일·대회 종류·등급·결과 탭, 접힌 칸의 펼침 상태. 대회일이 null이면 오늘이다.
+// 열 때마다(회원 다이얼로그) 처음 상태로 돌아가고, 대회일·등급을 바꿔 결과만 다시 그릴 때는 그대로 둔다.
+const freshTennistownCheck = () => ({ date: null, kind: "tennistown", tier: "white", view: "roster", open: { blocked: false, unknown: false } });
+let tennistownCheck = freshTennistownCheck();
+// 대회 종류 → 등급 두 단계. 종류를 더하려면 여기에 한 줄을 넣는다(판정 규칙은 그 대회 요강을 받은 뒤 따로 만든다).
+// 종류가 둘 이상일 때만 화면에 "대회" 선택 상자가 나온다.
+const tournamentKinds = { tennistown: { label: "테니스타운", tiers: tennistownTiers } };
 const cansPerBox = 36;
 const lowBallStock = 6;
 
@@ -1697,7 +1702,7 @@ function tennistownPairCount(tier, counts, doubled) {
 }
 
 function tennistownCheckResult() {
-  const { tier } = tennistownCheck;
+  const { tier, view } = tennistownCheck;
   const date = tennistownCheck.date ?? today();
   if (!date) return '<p class="meta">대회일을 고르세요.</p>';
   const groups = { eligible: [], blocked: [], no_start: [], not_joined: [] };
@@ -1721,16 +1726,35 @@ function tennistownCheckResult() {
     const side = [pairCount ? `<span class="meta">${pairCount}</span>` : "", until].filter(Boolean).join(" · ");
     groups.eligible.push(`<li>${person}${side ? `<span class="tt-check-side">${side}</span>` : ""}</li>`);
   }
-  const group = (key, label, empty) => `<section data-tt-group="${key}"><h3>${label} ${groups[key].length}명</h3>
-    ${key === "eligible" && groups.eligible.length && tennistownPairRules[tier] ? `<p class="meta">${tennistownPairRules[tier]}</p>` : ""}
-    ${groups[key].length ? `<ul class="list">${groups[key].join("")}</ul>` : `<p class="meta">${empty}</p>`}</section>`;
-  const unknown = [["no_start", "시작일 미등록"], ["not_joined", "테니스타운 미가입"]].filter(([key]) => groups[key].length)
-    .map(([key, label]) => `<section data-tt-group="${key}"><h3>${label} ${groups[key].length}명</h3><ul class="tt-check-names">${groups[key].join("")}</ul></section>`).join("");
-  return `<div class="tt-check-groups">${group("eligible", "출전 가능", "나갈 수 있는 클럽원이 없습니다.")}
-    ${group("blocked", "출전 불가", "불가인 클럽원이 없습니다.")}</div>
-    ${unknown ? `<div class="tt-check-groups tt-check-unknown">${unknown}</div>` : ""}
-    ${recommendedPairs(eligiblePlayers, tier)}
+  const tabs = [["roster", `출전 명단 ${groups.eligible.length}명`], ["pairs", "추천 페어"]];
+  const tabBar = `<div class="rating-segment tt-view-tabs" role="group" aria-label="결과 보기">${tabs.map(([key, label]) =>
+    `<button type="button" class="secondary" data-tt-view="${key}" aria-pressed="${key === view}">${label}</button>`).join("")}</div>`;
+  return `${tabBar}${view === "pairs" ? tennistownPairsView(eligiblePlayers, tier) : tennistownRosterView(groups, tier)}
     <p class="meta">구력 예외(최근 6개월 3회 출전, 본인 신고)와 선출·지도자 여부는 직접 확인하세요.</p>`;
+}
+
+// 출전 명단 탭: 출전 가능은 펼쳐 두고, 불가와 시작일 미등록·미가입은 접는다. 접힘 상태는 tennistownCheck.open에 둔다.
+function tennistownRosterView(groups, tier) {
+  const fold = (key, label, body) => `<details class="tt-fold" data-tt-fold="${key}"${tennistownCheck.open[key] ? " open" : ""}><summary>${label}</summary>${body}</details>`;
+  const eligible = `<section data-tt-group="eligible"><h3>출전 가능</h3>
+    ${groups.eligible.length && tennistownPairRules[tier] ? `<p class="meta">${tennistownPairRules[tier]}</p>` : ""}
+    ${groups.eligible.length ? `<ul class="list">${groups.eligible.join("")}</ul>` : '<p class="meta">나갈 수 있는 클럽원이 없습니다.</p>'}</section>`;
+  const blocked = groups.blocked.length
+    ? fold("blocked", `출전 불가 ${groups.blocked.length}명`, `<section data-tt-group="blocked"><ul class="list">${groups.blocked.join("")}</ul></section>`) : "";
+  const unknownRows = [["no_start", "시작일 미등록"], ["not_joined", "테니스타운 미가입"]].filter(([key]) => groups[key].length);
+  const unknown = unknownRows.length
+    ? fold("unknown", `시작일 미등록·미가입 ${unknownRows.reduce((sum, [key]) => sum + groups[key].length, 0)}명`,
+      unknownRows.map(([key, label]) => `<section data-tt-group="${key}"><h4>${label}</h4><ul class="tt-check-names">${groups[key].join("")}</ul></section>`).join("")) : "";
+  return `<div class="tt-check-groups">${eligible}${blocked || unknown ? `<div class="tt-folds">${blocked}${unknown}</div>` : ""}</div>`;
+}
+
+// 추천 페어 탭: 맨 위에 몇 명 중 추천인지 한 줄, 그 아래 추천 목록.
+function tennistownPairsView(players, tier) {
+  const head = `<h3 id="tt-pairs-title">출전 가능 ${players.length}명 중 추천</h3>`;
+  if (players.length < 2) return `<section class="tt-pairs" aria-labelledby="tt-pairs-title">${head}<p class="meta">출전 가능한 클럽원이 2명 이상일 때 추천해요.</p></section>`;
+  const list = recommendedPairs(players, tier);
+  return `<section class="tt-pairs" aria-labelledby="tt-pairs-title">${head}${list
+    ? `<p class="meta">함께 뛴 래더 성적과 레이팅으로 골랐어요.</p>${list}` : '<p class="meta">페어 규칙에 맞는 조합이 없어요.</p>'}</section>`;
 }
 
 // 출전 가능한 클럽원끼리의 추천 페어. 티어의 페어 규칙(브론즈 테린이 입상 합계, 실버 일반 입상자끼리 불가)을 먼저 거른다.
@@ -1757,9 +1781,7 @@ function recommendedPairs(players, tier) {
   if (!candidates.length) return "";
   const top = candidates.sort((a, b) => b.score - a.score).slice(0, 5);
   const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
-  return `<section class="tt-pairs" aria-labelledby="tt-pairs-title"><h3 id="tt-pairs-title">추천 페어</h3>
-    <p class="meta">출전 가능한 클럽원끼리, 함께 뛴 래더 성적과 레이팅으로 골랐어요.</p>
-    <ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
+  return `<ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
       const side = pairSuggestion(ids, pair, nameOf);
       const average = Math.round(ids.reduce((sum, id) => sum + (ratingOf.get(id) ?? 1000), 0) / 2).toLocaleString("ko-KR");
       const history = pair?.total ? `함께 ${pair.total}전 ${pairRecord(pair)}` : "함께 뛴 래더 기록 없음";
@@ -1767,7 +1789,7 @@ function recommendedPairs(players, tier) {
         <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nameOf(id))).join(" · ")}</strong>
           <span class="meta">${[history, side?.reason].filter(Boolean).join(" · ")}</span></div>
         <div class="pair-record"><strong>${pair?.decided ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
-    }).join("")}</ol></section>`;
+    }).join("")}</ol>`;
 }
 
 // 어느 자리로 나갈지: 자리 기록이 있으면 더 잘한 배치, 없으면 두 사람의 주 포지션이 겹치지 않을 때 그 배치.
@@ -1792,12 +1814,22 @@ function tennistownCheckPanel() {
   </details></section>`;
 }
 
-// 대회일·티어 선택과 결과. 운영 화면 패널과 회원 화면 다이얼로그가 같은 마크업을 쓴다(읽기 전용).
+// 대회일·대회 종류·등급 선택과 결과. 운영 화면 패널과 회원 화면 다이얼로그가 같은 마크업을 쓴다(읽기 전용).
+function tennistownKindOptions() {
+  const kinds = Object.entries(tournamentKinds);
+  return kinds.length < 2 ? "" : `<label class="field">대회<select data-tt-kind>${kinds.map(([key, kind]) =>
+    `<option value="${key}"${key === tennistownCheck.kind ? " selected" : ""}>${escapeHtml(kind.label)}</option>`).join("")}</select></label>`;
+}
+
+function tennistownTierButtons() {
+  return Object.entries(tournamentKinds[tennistownCheck.kind].tiers).map(([key, label]) =>
+    `<button type="button" data-tt-tier="${key}" aria-pressed="${key === tennistownCheck.tier}">${escapeHtml(label)}</button>`).join("");
+}
+
 function tennistownCheckBody() {
-  const tiers = Object.entries(tennistownTiers).map(([key, label]) =>
-    `<button type="button" data-tt-tier="${key}" aria-pressed="${key === tennistownCheck.tier}">${label}</button>`).join("");
-  return `<div class="tt-check-controls"><label class="field">대회일<input type="date" data-tt-date value="${tennistownCheck.date ?? today()}"></label>
-      <div class="tt-tiers" role="group" aria-label="복식 티어">${tiers}</div></div>
+  const kindSelect = tennistownKindOptions();
+  return `<div class="tt-check-controls${kindSelect ? " has-kind" : ""}"><label class="field">대회일<input type="date" data-tt-date value="${tennistownCheck.date ?? today()}"></label>
+      ${kindSelect}<div class="tt-tiers" role="group" aria-label="복식 등급">${tennistownTierButtons()}</div></div>
     <div id="tt-check-result">${tennistownCheckResult()}</div>`;
 }
 
@@ -1808,9 +1840,7 @@ function tennistownSheet() {
 
 // 아래 선수 등록에 입력 중인 내용이 지워지지 않게 명단만 다시 그린다.
 function updateTennistownCheck() {
-  for (const button of root.querySelectorAll("[data-tt-tier]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.ttTier === tennistownCheck.tier));
-  }
+  root.querySelector(".tt-tiers").innerHTML = tennistownTierButtons();
   root.querySelector("#tt-check-result").innerHTML = tennistownCheckResult();
 }
 
@@ -2645,6 +2675,12 @@ function finishPositionDrag(event) {
 root.addEventListener("pointerup", finishPositionDrag);
 root.addEventListener("pointercancel", finishPositionDrag);
 
+// 출전 확인의 접힌 칸을 열고 닫은 상태를 기억해, 대회일·등급을 바꿔 결과를 다시 그려도 그대로 둔다(toggle은 거품이 없어 캡처로 받는다).
+root.addEventListener("toggle", event => {
+  const key = event.target.dataset?.ttFold;
+  if (key) tennistownCheck.open[key] = event.target.open;
+}, true);
+
 root.addEventListener("change", event => {
   const team = event.target.dataset.pairTeam;
   if (team && event.target.value) {
@@ -2661,6 +2697,13 @@ root.addEventListener("change", event => {
   }
   if (event.target.matches("[data-tt-date]")) {
     tennistownCheck.date = event.target.value;
+    updateTennistownCheck();
+    return;
+  }
+  if (event.target.matches("[data-tt-kind]")) {
+    const kind = tournamentKinds[event.target.value] ? event.target.value : tennistownCheck.kind;
+    tennistownCheck.kind = kind;
+    if (!(tennistownCheck.tier in tournamentKinds[kind].tiers)) tennistownCheck.tier = Object.keys(tournamentKinds[kind].tiers)[0];
     updateTennistownCheck();
     return;
   }
@@ -3033,6 +3076,14 @@ root.addEventListener("click", event => {
   if (tierButton) {
     tennistownCheck.tier = tierButton.dataset.ttTier;
     updateTennistownCheck();
+    root.querySelector(`[data-tt-tier="${tennistownCheck.tier}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  const viewButton = event.target.closest("[data-tt-view]");
+  if (viewButton) {
+    tennistownCheck.view = viewButton.dataset.ttView;
+    updateTennistownCheck();
+    root.querySelector(`[data-tt-view="${tennistownCheck.view}"]`)?.focus({ preventScroll: true });
     return;
   }
   const sheetButton = event.target.closest("[data-public-sheet], [data-sheet-close], [data-calendar-month], [data-calendar-pick], [data-meeting-step]");
@@ -3058,7 +3109,7 @@ root.addEventListener("click", event => {
       publicSheet = sheet;
       calendarMonth = null;
       // 출전 확인은 열 때마다 오늘 대회일, 화이트부터 보여준다.
-      if (sheet === "tennistown") tennistownCheck = { date: null, tier: "white" };
+      if (sheet === "tennistown") tennistownCheck = freshTennistownCheck();
     }
     showPublicSheet();
     root.querySelector("#public-sheet-title")?.focus({ preventScroll: true });
