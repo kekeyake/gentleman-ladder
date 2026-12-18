@@ -11,6 +11,7 @@ const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
+const kakaoInApp = /KAKAOTALK/i.test(navigator.userAgent);
 // "로그인 유지"를 고르면 localStorage에 두어 카카오톡 인앱 브라우저를 닫았다 열어도 남고, 아니면 창을 닫을 때 지워지는 sessionStorage에 둔다.
 // 갱신한 세션은 처음 저장한 곳에 그대로 다시 쓴다.
 let session = null;
@@ -50,6 +51,7 @@ let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 let noticeTimeout;
 let scheduleDraft;
+let aiConditions = "";
 let positionDrag;
 let profilePlayer;
 let correctionMatchId;
@@ -1202,6 +1204,7 @@ function showPlayerProfile() {
       </section>
       <p class="meta">${returnSides[position] ? `주 포지션 후보 · ${returnSides[position]} (래더)`
         : position === "tie" ? "주 포지션 보류 · 래더 승률 동률" : "주 포지션 집계 중 · 자리별 래더 승패 5경기 필요"}</p>
+      ${profilePartners(profilePlayer)}
       <div class="row" role="group" aria-label="경기 구분">
         ${Object.entries({all:"전체",ladder:"래더",casual:"일반"}).map(([key,label]) =>
           `<button type="button" class="${key === profileFilter ? "" : "secondary"}" data-profile-filter="${key}" aria-pressed="${key === profileFilter}">${label}</button>`).join("")}
@@ -1375,17 +1378,18 @@ function showPublicRanking(dialog, sort = "rating") {
   const board = rankingBoard ?? (official.length >= 3 ? "official" : "provisional");
   const boardRankings = board === "official" ? official : provisional;
   const rankings = sort === "wins" ? winsRanked(boardRankings) : boardRankings;
+  const sortSwitch = `<div class="rating-segment profile-ranking-sort" role="group" aria-label="랭킹 정렬">
+        ${Object.entries({rating:"레이팅순",wins:"다승순",pairs:"페어"}).map(([key, label]) =>
+          `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
+      </div>`;
   dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
     <div class="profile-body">
-      ${rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
+      ${sort === "pairs" ? `${sortSwitch}${pairRanking()}` : `${rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
       ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
-      ${rankings.length ? `<div class="rating-segment profile-ranking-sort" role="group" aria-label="랭킹 정렬">
-        ${Object.entries({rating:"레이팅순",wins:"다승순"}).map(([key, label]) =>
-          `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
-      </div>${ratingTable(rankings, profilePlayer)}` : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}
+      ${rankings.length ? `${sortSwitch}${ratingTable(rankings, profilePlayer)}` : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
     </div>`;
   dialog.scrollTop = 0;
 }
@@ -1697,6 +1701,7 @@ function tennistownCheckResult() {
   const date = tennistownCheck.date ?? today();
   if (!date) return '<p class="meta">대회일을 고르세요.</p>';
   const groups = { eligible: [], blocked: [], no_start: [], not_joined: [] };
+  const eligiblePlayers = [];
   for (const player of tennistown.players) {
     const { status, tiers, counts, doubled } = judgeWithNotes(player, tennistown.results, date);
     const person = `<span class="tt-check-person"><strong>${escapeHtml(player.nickname)}</strong><span class="tt-check-start">시작 ${escapeHtml(player.tt_started_on ?? "")}</span></span>`;
@@ -1709,6 +1714,7 @@ function tennistownCheckResult() {
       groups.blocked.push(`<li>${person}<span class="tt-check-side meta">${reasons.join(", ")}</span></li>`);
       continue;
     }
+    eligiblePlayers.push({ id: player.id, counts });
     const pairCount = tennistownPairCount(tier, counts, doubled);
     // 실버는 구력 제한이 없어 목록에서는 입상 횟수만 보인다(프로필 카드는 "구력 제한 없음"을 유지).
     const until = tier === "silver" && !blockedFrom ? "" : tennistownUntil(tiers[tier]);
@@ -1723,7 +1729,57 @@ function tennistownCheckResult() {
   return `<div class="tt-check-groups">${group("eligible", "출전 가능", "나갈 수 있는 클럽원이 없습니다.")}
     ${group("blocked", "출전 불가", "불가인 클럽원이 없습니다.")}</div>
     ${unknown ? `<div class="tt-check-groups tt-check-unknown">${unknown}</div>` : ""}
+    ${recommendedPairs(eligiblePlayers, tier)}
     <p class="meta">구력 예외(최근 6개월 3회 출전, 본인 신고)와 선출·지도자 여부는 직접 확인하세요.</p>`;
+}
+
+// 출전 가능한 클럽원끼리의 추천 페어. 티어의 페어 규칙(브론즈 테린이 입상 합계, 실버 일반 입상자끼리 불가)을 먼저 거른다.
+// 함께 뛴 래더 성적과 두 사람 레이팅을 섞어 줄을 세운다. 함께 뛴 경기가 많을수록 페어 성적 비중이 커진다(n/(n+3)).
+function recommendedPairs(players, tier) {
+  if (players.length < 2) return "";
+  const details = ratingDetails();
+  const pairs = new Map(clubPairs().map(pair => [pair.ids.join("|"), pair]));
+  const openWinner = counts => counts.open > 0 || counts.nationalR16;
+  const candidates = [];
+  for (let i = 0; i < players.length; i++) for (let j = i + 1; j < players.length; j++) {
+    const [first, second] = [players[i], players[j]];
+    if (tier === "bronze" && first.counts.beginner + second.counts.beginner > 2) continue;
+    if (tier === "silver" && openWinner(first.counts) && openWinner(second.counts)) continue;
+    const ids = [first.id, second.id].sort();
+    const pair = pairs.get(ids.join("|"));
+    const strength = teamExpected(details, ids, ["", " "], data.players);
+    const weight = pair ? pair.decided / (pair.decided + 3) : 0;
+    candidates.push({ ids, pair, strength, score: weight * (pair?.score ?? 0.5) + (1 - weight) * strength });
+  }
+  if (!candidates.length) return "";
+  const top = candidates.sort((a, b) => b.score - a.score).slice(0, 5);
+  const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
+  return `<section class="tt-pairs" aria-labelledby="tt-pairs-title"><h3 id="tt-pairs-title">추천 페어</h3>
+    <p class="meta">출전 가능한 클럽원끼리, 함께 뛴 래더 성적과 레이팅으로 골랐어요.</p>
+    <ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
+      const side = pairSuggestion(ids, pair);
+      const average = Math.round(ids.reduce((sum, id) => sum + (ratingOf.get(id) ?? 1000), 0) / 2).toLocaleString("ko-KR");
+      const history = pair?.total ? `함께 ${pair.total}전 ${pairRecord(pair)}` : "함께 뛴 래더 기록 없음";
+      return `<li><span class="pair-rank">${index + 1}</span>
+        <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nickname(id))).join(" · ")}</strong>
+          <span class="meta">${[history, side?.reason].filter(Boolean).join(" · ")}</span></div>
+        <div class="pair-record"><strong>${pair?.decided ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
+    }).join("")}</ol></section>`;
+}
+
+// 어느 자리로 나갈지: 자리 기록이 있으면 더 잘한 배치, 없으면 두 사람의 주 포지션이 겹치지 않을 때 그 배치.
+function pairSuggestion(ids, pair) {
+  const label = (deuce, ad) => `포 ${escapeHtml(nickname(deuce))} · 백 ${escapeHtml(nickname(ad))}`;
+  const recorded = Object.entries(pair?.sides ?? {}).filter(([, record]) => record.decided >= 2)
+    .sort(([, a], [, b]) => b.score - a.score || b.decided - a.decided)[0];
+  if (recorded) {
+    const [deuce, record] = recorded;
+    return { label: label(deuce, ids.find(id => id !== deuce)), reason: `이 자리일 때 ${pairRecord(record)}` };
+  }
+  const [a, b] = ids.map(id => primaryPosition(playerHistory(data, id, "ladder")));
+  if (a === "deuce" && b !== "deuce" || b === "ad" && a !== "ad") return { label: label(ids[0], ids[1]), reason: "주 포지션 기준" };
+  if (b === "deuce" && a !== "deuce" || a === "ad" && b !== "ad") return { label: label(ids[1], ids[0]), reason: "주 포지션 기준" };
+  return null;
 }
 
 function tennistownCheckPanel() {
@@ -1928,13 +1984,16 @@ function automaticSchedulePanel(meeting) {
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
-      <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 예상 승률을 되도록 40:60 안으로 맞춰요. 골고루 섞기는 승률 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
+      <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 예상 승률을 되도록 ${closeRange()} 안으로 맞춰요. 골고루 섞기는 승률 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
       <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
     </form>` : ""}
     <details ${draft?.importText ? "open" : ""}>
       <summary>AI 대진 가져오기</summary>
       <form class="stack" data-action="import-schedule" data-id="${meeting.id}">
+        <label class="field">추가 조건(선택)
+          <textarea name="conditions" rows="2" placeholder="예) 손혁수 1순서 제외, 김도윤은 마지막 순서 제외">${escapeHtml(aiConditions)}</textarea>
+        </label>
         <button type="button" class="secondary" data-click="copy-schedule-prompt" data-id="${meeting.id}">AI 요청문 복사</button>
         <label class="field">AI가 만든 대진
           <textarea name="schedule" rows="6" spellcheck="false" placeholder="${escapeHtml(importHeader)}" required>${escapeHtml(draft?.importText ?? "")}</textarea>
@@ -1944,6 +2003,7 @@ function automaticSchedulePanel(meeting) {
     </details>
     ${draft ? `<section class="stack">
       <h3>${draft.importText ? "가져온 대진" : "대진 초안"} · ${draft.matches.length}경기</h3>
+      ${draftBalance(draft.matches)}
       ${matchCountSummary(meeting, byMeeting(meeting.id), { id: "draft-match-counts", open: true, draft: draft.matches })}
       <ul class="list">${draft.matches.map(match => `<li>
         <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="meta">${match.mode === "ladder" ? "래더" : "일반"}</span>
@@ -1958,6 +2018,21 @@ function automaticSchedulePanel(meeting) {
       </form>
     </section>` : ""}
   </section>`;
+}
+
+const closeRange = () => `${Math.round(50 - closeMatchLimit * 100)}:${Math.round(50 + closeMatchLimit * 100)}`;
+
+// 초안 전체가 얼마나 접전인지 한 줄로: 예상 승률이 기준 안에 드는 래더 경기 수와 가장 기운 경기.
+function draftBalance(matches) {
+  const ladder = matches.filter(match => match.mode === "ladder");
+  if (!ladder.length) return "";
+  const details = ratingDetails();
+  const rows = ladder.map(match => ({ match, expected: teamExpected(details, [match.a1, match.a2], [match.b1, match.b2], data.players) }));
+  const close = rows.filter(row => Math.abs(row.expected - 0.5) <= closeMatchLimit + 1e-9).length;
+  const worst = rows.reduce((a, b) => Math.abs(b.expected - 0.5) > Math.abs(a.expected - 0.5) ? b : a);
+  const favorite = Math.round(Math.max(worst.expected, 1 - worst.expected) * 100);
+  return `<p class="draft-balance"><strong>예상 승률 ${closeRange()} 안 ${close}/${ladder.length}경기</strong>
+    <span class="meta">가장 기운 경기 ${worst.match.round}순서 ${escapeHtml(worst.match.court)} · ${favorite}:${100 - favorite}</span></p>`;
 }
 
 function addMatchPanel(meeting) {
@@ -2021,6 +2096,10 @@ function ratingPanel() {
     </div>
     ${ratings.length ? ratingTable(ratings) : `<p class="muted">${board === "official" ? "아직 배치를 마친 선수가 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
   </section>
+  <section class="panel" id="pair-ranking-panel">
+    <h3>페어 순위</h3>
+    ${pairRanking()}
+  </section>
   <section class="panel stack" id="rating-export">
     <h3>기록 내려받기</h3>
     <p class="meta">계산 결과를 CSV로 받아요. 엑셀이나 구글 시트에서 바로 열 수 있어요. 원본 백업은 Supabase에서 받으세요.</p>
@@ -2080,12 +2159,56 @@ function downloadCsv(kind) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+// 페어 성적은 래더 경기만, 보관하지 않은 클럽원끼리만 센다(게스트 제외). 데이터가 바뀔 때만 다시 계산한다.
+let pairCache = null;
+function clubPairs() {
+  if (pairCache?.source !== data) {
+    const members = new Set(data.players.filter(player => !player.archived && !isGuest(player)).map(player => player.id));
+    pairCache = { source: data, pairs: pairStats(data, id => members.has(id)) };
+  }
+  return pairCache.pairs;
+}
+
+const pairRecord = record => `${record.wins}승 ${record.losses}패${record.draws ? ` ${record.draws}무` : ""}`;
+
+// 두 사람이 자리를 정해 뛴 기록 중 더 많이 뛴 배치를 "포 ○○ · 백 ○○ 4승 1패"로 보여준다.
+function pairSideLine(pair) {
+  const [deuce, record] = Object.entries(pair.sides).sort(([, a], [, b]) => b.total - a.total)[0] ?? [];
+  if (!record) return "";
+  const ad = pair.ids.find(id => id !== deuce);
+  return `포 ${escapeHtml(nickname(deuce))} · 백 ${escapeHtml(nickname(ad))}일 때 ${pairRecord(record)}`;
+}
+
+// 선수 프로필: 포(듀스)·백(애드)에 섰을 때 가장 잘 맞은 파트너. 이긴 경기가 진 경기보다 많을 때만 보인다.
+function profilePartners(player) {
+  if (isGuest(data.players.find(item => item.id === player))) return "";
+  const best = bestPartners(clubPairs(), player);
+  const line = (side, label) => best[side]
+    ? `<div><dt>${label}</dt><dd><strong>${escapeHtml(nickname(best[side].partner))}</strong> <span class="meta">${pairRecord(best[side])}</span></dd></div>` : "";
+  const rows = line("deuce", "내가 포일 때") + line("ad", "내가 백일 때");
+  return rows ? `<section class="profile-partners" aria-label="잘 맞는 파트너"><h3>잘 맞는 파트너</h3><dl>${rows}</dl>
+    <p class="meta">래더, 자리를 기록한 경기 ${pairMinGames}경기 이상</p></section>` : "";
+}
+
+function pairRanking(limit = 10) {
+  const ranked = clubPairs().filter(pair => pair.decided >= pairMinGames)
+    .sort((a, b) => b.score - a.score || b.decided - a.decided).slice(0, limit);
+  if (!ranked.length) return `<p class="muted">아직 ${pairMinGames}경기 이상 함께 뛴 페어가 없어요.</p>`;
+  return `<p class="meta pair-ranking-note">래더에서 ${pairMinGames}경기 이상(무승부 제외) 함께 뛴 클럽원 페어예요. 경기 수가 적은 페어는 승률을 조금 낮춰 줄을 세웠어요.</p>
+    <ol class="list pair-ranking">${ranked.map((pair, index) => `<li>
+      <span class="pair-rank">${index + 1}</span>
+      <div class="pair-main"><strong>${pair.ids.map(id => escapeHtml(nickname(id))).join(" · ")}</strong>
+        ${pairSideLine(pair) ? `<span class="meta">${pairSideLine(pair)}</span>` : ""}</div>
+      <div class="pair-record"><strong>${pair.rate}%</strong><span class="meta">${pairRecord(pair)}</span></div>
+    </li>`).join("")}</ol>`;
+}
+
 function ratingTable(ratings, currentPlayer = null) {
   const sideLabels = { ad: "애드", deuce: "듀스" };
   return `<p class="meta rating-list-note">승률은 무승부를 빼고 계산하고, 주 포지션은 애드·듀스 각각 5경기부터 표시합니다.</p>
     <div class="rating-table-wrap"><table class="rating-table" role="table">
       <thead role="rowgroup"><tr role="row">
-        <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 다승</th><th scope="col" role="columnheader">애드</th><th scope="col" role="columnheader">듀스</th>
+        <th scope="col" role="columnheader">순위 · 선수</th><th scope="col" role="columnheader">레이팅</th><th scope="col" role="columnheader">래더 전적</th><th scope="col" role="columnheader">애드</th><th scope="col" role="columnheader">듀스</th>
       </tr></thead>
       <tbody role="rowgroup">${ratings.map(player => {
         const rows = playerHistory(data, player.id, "ladder");
@@ -2102,7 +2225,7 @@ function ratingTable(ratings, currentPlayer = null) {
           </div></th>
           <td role="cell" class="rating-score-cell"><strong class="rating-value">${player.matches ? `${Math.round(player.rating).toLocaleString("ko-KR")}<small class="rating-mobile-only">점</small>` : "—"}</strong>
             <small class="meta rating-desktop-only">${placement}</small></td>
-          <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승</strong><small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span>${player.clutchWins + player.clutchLosses ? `<small class="meta rating-clutch">클러치 ${player.clutchWins}승 ${player.clutchLosses}패</small>` : ""}</td>
+          <td role="cell" class="rating-wins-cell"><span class="rating-mobile-only" aria-hidden="true">래더 </span><strong>${player.wins}승 ${player.losses}패</strong>${player.draws ? ` <small class="meta">${player.draws}무</small>` : ""}<small class="meta rating-desktop-only">${player.matches}경기</small><span class="rating-mobile-only"> · ${placement}</span>${player.clutchWins + player.clutchLosses ? `<small class="meta rating-clutch">클러치 ${player.clutchWins}승 ${player.clutchLosses}패</small>` : ""}</td>
           ${Object.entries(sides).map(([side, summary]) => `<td role="cell" class="rating-side-cell rating-side-${side}">
             <span class="rating-mobile-only" aria-hidden="true">${sideLabels[side]} </span>${summary.total ?
               `<strong class="rating-side-rate${summary.rate === null ? "" : ` side-tag side-${side}`}">${summary.rate === null ? "무승부만" : `${summary.rate}%`}</strong> <small class="meta rating-side-count">(${summary.total}경기)</small>` : '<span class="meta"><span class="rating-desktop-only">—</span><span class="rating-mobile-only">기록 없음</span></span>'}</td>`).join("")}
@@ -2112,9 +2235,16 @@ function ratingTable(ratings, currentPlayer = null) {
 }
 
 function adminView() {
-  if (!session) return `<section class="panel"><h2>관리자 로그인</h2><form data-action="login" class="stack">
+  if (!session) return `<section class="panel"><h2>관리자 로그인</h2>
+    ${kakaoInApp ? `<div class="login-external">
+      <p>카카오톡 안에서는 로그인이 자주 풀려요. 기본 브라우저에서 열면 비밀번호 자동 완성도 쓸 수 있어요.</p>
+      <a class="button secondary" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">기본 브라우저로 열기</a>
+    </div>` : ""}
+    <form data-action="login" class="stack">
     <label class="field">이메일<input type="email" name="email" autocomplete="username" required></label>
     <label class="field">비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+    <div class="login-remember"><label class="chip"><input type="checkbox" name="remember">로그인 유지</label>
+      <p class="meta">이 기기에서 로그아웃할 때까지 로그인돼요. 내 휴대폰에서만 켜세요.</p></div>
     <button>로그인</button></form></section>`;
   const title = adminMenus.find(([key]) => key === adminMenu)[1];
   const nav = adminMenus.map(([key, label]) => `<button type="button" class="admin-nav-item" data-admin-menu="${key}"${key === adminMenu ? ' aria-current="page"' : ""}>${label}</button>`).join("");
@@ -2362,28 +2492,57 @@ function importSchedule(meeting, input) {
   return imported.sort(sortMatches);
 }
 
-function schedulePrompt(meeting, rounds = 4) {
+// 자동 대진과 같은 기준(같은 날 파트너 중복 금지 → 접전 → 반복 피하기)을 AI에게 그대로 알려준다.
+// 레이팅·주 포지션을 요청문에 넣어 랭킹 CSV를 따로 첨부하지 않아도 되게 한다.
+function schedulePrompt(meeting, rounds = 4, conditions = "") {
   const existing = byMeeting(meeting.id).sort(sortMatches).map(match =>
     [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), match.mode === "ladder" ? "래더" : "일반"].join("\t")
   );
   const roster = schedulingRoster(meeting);
+  const ratings = new Map(calculateRatings().map(player => [player.id, player]));
+  const sideNames = { deuce: "듀스(포)", ad: "애드(백)", tie: "둘 다", "": "미정" };
+  const people = roster.map(id => {
+    const player = data.players.find(item => item.id === id);
+    const rating = ratings.get(id);
+    const placing = !rating?.matches || rating.matches < placementMatches;
+    return [nickname(id) + (isGuest(player) ? "(게스트)" : ""), Math.round(rating?.rating ?? player?.start_rating ?? 1000) + (placing ? "(배치 중)" : ""),
+      sideNames[primaryPosition(playerHistory(data, id, "ladder"))] ?? "미정"].join("\t");
+  });
   const pairs = fixedPairs(meeting.fixed_pairs).filter(pair => pair.every(id => roster.includes(id))).map(([deuce, ad]) =>
     `${nickname(deuce)} (${returnSides.deuce}) + ${nickname(ad)} (${returnSides.ad})`);
+  const previous = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason && item.meeting_date < meeting.meeting_date)
+    .sort((a, b) => b.meeting_date.localeCompare(a.meeting_date))[0];
+  const lastPairs = previous ? [...new Set(byMeeting(previous.id).flatMap(match => [[match.a1, match.a2], [match.b1, match.b2]])
+    .filter(team => team.every(id => roster.includes(id))).map(team => team.map(nickname).sort().join("+")))] : [];
   const firstRound = nextRound(meeting.id);
   const request = firstRound <= 99
     ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, 래더`
     : "1~99순서 중 아직 비어 있는 코트에 래더 경기 추가";
   return [
     "아래 자료로 테니스 복식 대진을 짜줘.",
-    `참가자 닉네임: ${JSON.stringify(roster.map(nickname))}`,
-    `사용 가능한 코트: ${JSON.stringify(meeting.courts)}`,
+    `기본 요청: ${request}`,
+    `사용 가능한 코트: ${meeting.courts.join(", ")}`,
+    "",
+    "[참가자] 닉네임\t레이팅\t주 포지션",
+    ...people,
+    "",
     `고정 페어: ${pairs.join(", ") || "없음"}`,
-    `기본 요청: ${request}. 별도 요청을 추가하면 그 요청을 따라줘.`,
-    "고정 페어는 함께 쉬거나 같은 팀으로 경기하게 해줘. 각 팀의 1번 열에는 듀스(포), 2번 열에는 애드(백) 선수를 넣어줘. 같은 순서에 선수나 코트를 중복 배정하지 말고, 가능한 한 출전 횟수와 대기 시간을 고르게 해줘.",
-    existing.length ? `기존 대진은 유지하고 번호와 배정이 겹치지 않는 추가 경기만 출력해줘.\n${existing.join("\n")}` : "",
-    "결과는 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로 사용해줘. 모드는 래더 또는 일반으로 쓰고, 순서 열에는 1, 2, 3처럼 숫자만 써줘.",
-    importHeader
-  ].filter(Boolean).join("\n");
+    `직전 모임(${previous?.meeting_date ?? "없음"})에서 같이 뛴 페어: ${lastPairs.join(", ") || "없음"}`,
+    conditions.trim() ? `\n[추가 조건] 아래 조건은 다른 기준보다 먼저 지켜줘.\n${conditions.trim()}` : "",
+    "",
+    "[기준] 위에서부터 우선순위가 높아.",
+    "1. 같은 순서에 선수나 코트를 중복 배정하지 않는다. 고정 페어는 함께 쉬거나 같은 팀으로 경기한다.",
+    "2. 출전 횟수를 고르게 하고, 같은 사람이 연속으로 오래 쉬지 않게 한다.",
+    "3. 오늘 같은 파트너와 두 번 이상 짝이 되지 않게 한다.",
+    "4. 접전: 두 팀의 평균 레이팅 차이를 되도록 70점 이내로 맞춘다. 70점 안 조합이 없으면 차이가 가장 작은 조합을 쓴다. 배치 중인 선수의 레이팅은 덜 정확하다.",
+    "5. 직전 모임 페어와 오늘 이미 만난 상대는 되도록 피한다.",
+    "6. 각 팀의 1번 열에는 듀스(포), 2번 열에는 애드(백) 선수를 넣고, 주 포지션이 있으면 맞춰준다.",
+    existing.length ? `\n기존 대진은 유지하고 번호와 배정이 겹치지 않는 추가 경기만 출력해줘.\n${existing.join("\n")}` : "",
+    "",
+    "[출력] 아래 헤더와 경기별 한 줄을 포함한 TSV 코드 블록 하나로 출력해줘. 열은 실제 탭으로 구분하고, 참가자 닉네임과 코트명을 그대로(게스트 표시 없이) 쓰고, 모드는 래더 또는 일반, 순서 열에는 1, 2, 3처럼 숫자만 써줘.",
+    importHeader,
+    "코드 블록 아래에는 확인용으로 순서별 쉬는 사람과 경기별 팀 평균 레이팅 차이를 짧게 적어줘."
+  ].filter(line => line !== null).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 function unchangedMatch(match) {
@@ -2516,6 +2675,7 @@ root.addEventListener("change", event => {
 
 root.addEventListener("input", event => {
   const field = event.target;
+  if (field.matches('[data-action="import-schedule"] [name="conditions"]')) aiConditions = field.value;
   if (field.matches("[data-score-input]")) {
     const form = field.form;
     const value = name => form.elements.namedItem(name).value === "" ? null : Number(form.elements.namedItem(name).value);
@@ -3102,7 +3262,8 @@ root.addEventListener("click", event => {
   if (click === "copy-schedule-prompt") {
     run(button, async () => {
       const rounds = root.querySelector('[data-action="draft-schedule"] [name="rounds"]');
-      const prompt = schedulePrompt(meeting, Number(rounds?.value) || 4);
+      aiConditions = root.querySelector('[data-action="import-schedule"] [name="conditions"]')?.value ?? "";
+      const prompt = schedulePrompt(meeting, Number(rounds?.value) || 4, aiConditions);
       try {
         await navigator.clipboard.writeText(prompt);
       } catch {

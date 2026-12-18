@@ -572,7 +572,7 @@ details[open] > summary { margin-bottom: 10px; }
 .profile-heading, .profile-ranking-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .profile-header-button { block-size: 44px; min-inline-size: 44px; padding: 0 10px; font-size: .875rem; white-space: nowrap; }
 .profile-icon-button { inline-size: 44px; flex: none; padding: 0; border: 0; font-size: 1.25rem; line-height: 1; }
-.profile-ranking-sort { width: fit-content; min-width: 160px; margin-bottom: 8px; }
+.profile-ranking-sort { width: fit-content; min-width: 240px; margin-bottom: 8px; }
 .rating-table .rating-current { background: var(--primary-wash); }
 .rating-current th[scope="row"] { border-inline-start: 3px solid var(--primary); padding-inline-start: 6px; }
 .rating-current .rating-rank:not(.rating-rank-first) { border-color: var(--primary); background: var(--paper); color: var(--primary); }
@@ -1189,3 +1189,39 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-type-empty { margin: 8px 0 0; }
 .tt-type-filter button { min-height: var(--control-h); font-size: .875rem; }
 .tt-results li[hidden] { display: none; }
+
+/* 관리자 로그인: 카카오톡 인앱 안내와 로그인 유지 */
+.login-external { display: grid; gap: 10px; margin: 4px 0 16px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--primary-wash); }
+.login-external p { margin: 0; font-size: .875rem; line-height: 1.5; }
+.login-external .button { justify-self: start; }
+.login-remember { display: grid; gap: 4px; }
+.login-remember .chip { justify-self: start; margin: 0; }
+.login-remember .meta { margin: 0; }
+
+/* 대진 초안 접전 요약 */
+.draft-balance { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0; }
+.draft-balance strong { font-size: .9375rem; }
+
+/* 페어 순위 */
+.pair-ranking-note { margin: 8px 0 10px; }
+.pair-ranking { padding: 0; }
+.pair-ranking li { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; }
+.pair-rank { font-weight: 800; color: var(--primary); text-align: center; font-variant-numeric: tabular-nums; }
+.pair-main, .pair-record { display: grid; gap: 2px; min-width: 0; }
+.pair-main strong { overflow-wrap: anywhere; }
+.pair-record { text-align: right; }
+.pair-record strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+/* 선수 프로필: 잘 맞는 파트너 */
+.profile-partners { margin: 12px 0; }
+.profile-partners h3 { margin: 0 0 6px; font-size: .9375rem; }
+.profile-partners dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.profile-partners dl > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.profile-partners dt { font-size: .8125rem; color: var(--muted); }
+.profile-partners dd { margin: 2px 0 0; }
+.profile-partners > .meta { margin: 6px 0 0; }
+
+/* 테니스타운 출전 확인: 추천 페어 */
+.tt-pairs { margin: 16px 0 8px; }
+.tt-pairs h3 { margin: 0 0 4px; }
+.tt-pairs > .meta { margin: 0 0 8px; }
