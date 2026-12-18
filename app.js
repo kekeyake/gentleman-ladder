@@ -1714,7 +1714,7 @@ function tennistownCheckResult() {
       groups.blocked.push(`<li>${person}<span class="tt-check-side meta">${reasons.join(", ")}</span></li>`);
       continue;
     }
-    eligiblePlayers.push({ id: player.id, counts });
+    eligiblePlayers.push({ id: player.id, counts, nickname: player.nickname });
     const pairCount = tennistownPairCount(tier, counts, doubled);
     // 실버는 구력 제한이 없어 목록에서는 입상 횟수만 보인다(프로필 카드는 "구력 제한 없음"을 유지).
     const until = tier === "silver" && !blockedFrom ? "" : tennistownUntil(tiers[tier]);
@@ -1738,6 +1738,9 @@ function tennistownCheckResult() {
 function recommendedPairs(players, tier) {
   if (players.length < 2) return "";
   const details = ratingDetails();
+  // 아직 경기에 한 번도 나오지 않은 클럽원은 대진 데이터에 없으므로, 이름은 출전 목록의 닉네임을 먼저 쓴다.
+  const names = new Map(players.map(player => [player.id, player.nickname]));
+  const nameOf = id => names.get(id) ?? nickname(id);
   const pairs = new Map(clubPairs().map(pair => [pair.ids.join("|"), pair]));
   const openWinner = counts => counts.open > 0 || counts.nationalR16;
   const candidates = [];
@@ -1757,19 +1760,19 @@ function recommendedPairs(players, tier) {
   return `<section class="tt-pairs" aria-labelledby="tt-pairs-title"><h3 id="tt-pairs-title">추천 페어</h3>
     <p class="meta">출전 가능한 클럽원끼리, 함께 뛴 래더 성적과 레이팅으로 골랐어요.</p>
     <ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
-      const side = pairSuggestion(ids, pair);
+      const side = pairSuggestion(ids, pair, nameOf);
       const average = Math.round(ids.reduce((sum, id) => sum + (ratingOf.get(id) ?? 1000), 0) / 2).toLocaleString("ko-KR");
       const history = pair?.total ? `함께 ${pair.total}전 ${pairRecord(pair)}` : "함께 뛴 래더 기록 없음";
       return `<li><span class="pair-rank">${index + 1}</span>
-        <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nickname(id))).join(" · ")}</strong>
+        <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nameOf(id))).join(" · ")}</strong>
           <span class="meta">${[history, side?.reason].filter(Boolean).join(" · ")}</span></div>
         <div class="pair-record"><strong>${pair?.decided ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
     }).join("")}</ol></section>`;
 }
 
 // 어느 자리로 나갈지: 자리 기록이 있으면 더 잘한 배치, 없으면 두 사람의 주 포지션이 겹치지 않을 때 그 배치.
-function pairSuggestion(ids, pair) {
-  const label = (deuce, ad) => `포 ${escapeHtml(nickname(deuce))} · 백 ${escapeHtml(nickname(ad))}`;
+function pairSuggestion(ids, pair, nameOf = nickname) {
+  const label = (deuce, ad) => `포 ${escapeHtml(nameOf(deuce))} · 백 ${escapeHtml(nameOf(ad))}`;
   const recorded = Object.entries(pair?.sides ?? {}).filter(([, record]) => record.decided >= 2)
     .sort(([, a], [, b]) => b.score - a.score || b.decided - a.decided)[0];
   if (recorded) {
