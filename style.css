@@ -633,6 +633,7 @@ details[open] > summary { margin-bottom: 10px; }
   .rating-side-deuce { grid-column: 2 / -1; }
   .rating-side-deuce::before { content: "·"; margin-inline-end: 5px; color: var(--muted); }
   .rating-table td .rating-side-count { display: inline; font-size: .76rem; white-space: nowrap; }
+  .rating-table .rating-wins-cell .rating-draws { display: inline; }
   .rating-table td .rating-desktop-only { display: none; }
   .rating-table td .rating-mobile-only { display: inline; }
   .history-game-line { grid-template-columns: minmax(0, 1fr); }
