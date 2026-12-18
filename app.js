@@ -660,10 +660,12 @@ function ballHistory(stock) {
   const meetings = ballRangeMeetings(stock.startDate).filter(meeting => !meeting.cancellation_reason)
     .sort((a, b) => b.meeting_date.localeCompare(a.meeting_date) || String(b.starts_at ?? "").localeCompare(String(a.starts_at ?? "")));
   if (!meetings.length) return "";
-  const manyYears = meetings[0].meeting_date.slice(0, 4) !== meetings.at(-1).meeting_date.slice(0, 4);
+  // 올해 모임은 "12-18"처럼, 올해가 아닌 모임만 "2025-12-30"처럼 연도를 붙인다.
+  const thisYear = today().slice(0, 4);
+  const dateText = date => date.startsWith(thisYear) ? date.slice(5) : date;
   const total = meetings.reduce((sum, meeting) => sum + meetingBallTotal(meeting), 0);
   const row = meeting => `<li class="ball-history-row">
-      <div class="ball-history-main"><time datetime="${escapeHtml(meeting.meeting_date)}">${escapeHtml(manyYears ? meeting.meeting_date : meeting.meeting_date.slice(5))}</time>
+      <div class="ball-history-main"><time datetime="${escapeHtml(meeting.meeting_date)}">${escapeHtml(dateText(meeting.meeting_date))}</time>
         <strong>${escapeHtml(meeting.venue)}</strong>${meeting.closed ? "" : '<span class="badge">확정 전</span>'}</div>
       <span class="ball-history-courts">${meeting.courts.map(court => `<span>${escapeHtml(court)} ${courtBallCount(meeting, court)}캔</span>`).join(" · ")}</span>
       <strong class="ball-history-total"><span class="visually-hidden">합계 </span>${meetingBallTotal(meeting)}캔</strong></li>`;
