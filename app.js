@@ -1995,7 +1995,7 @@ function automaticSchedulePanel(meeting) {
       <summary>AI 대진 가져오기</summary>
       <form class="stack" data-action="import-schedule" data-id="${meeting.id}">
         <label class="field">추가 조건(선택)
-          <textarea name="conditions" rows="2" placeholder="예) 손혁수 1순서 제외, 김도윤은 마지막 순서 제외">${escapeHtml(aiConditions)}</textarea>
+          <textarea name="conditions" rows="2" placeholder="예) 홍길동 1순서 제외, 김철수는 마지막 순서 제외">${escapeHtml(aiConditions)}</textarea>
         </label>
         <button type="button" class="secondary" data-click="copy-schedule-prompt" data-id="${meeting.id}">AI 요청문 복사</button>
         <label class="field">AI가 만든 대진
