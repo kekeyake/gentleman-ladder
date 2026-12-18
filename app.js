@@ -1094,10 +1094,11 @@ function tennistownTypeEmpty(results, key) {
   return `<p class="meta tt-type-empty" role="status"${none ? "" : " hidden"}>${tennistownTypeLabels[choice]} 기록이 없습니다.</p>`;
 }
 
-// 방금 저장한 기록이 고른 필터에 가려지지 않게 한다. 단식을 추가하거나 방식을 단식으로 바꿨는데 복식 목록에서 사라지면 저장이 안 된 것처럼 보인다.
+// 방금 저장한 기록이 고른 필터에 가려지지 않게, 그 기록이 속한 쪽으로 바꾼다(단식 → 단식, 복식 → 복식, 단체전은 필터가 없어 전체).
+// 안 그러면 단식을 추가하거나 방식을 단식으로 바꿨는데 복식 목록에서 사라져 저장이 안 된 것처럼 보인다.
 function revealTennistownRecord(playerId, eventType) {
-  const key = `admin:${playerId}`;
-  if (!tennistownTypeShows(tennistownTypeGroup(eventType), tennistownTypeChoice.get(key) ?? "double")) tennistownTypeChoice.set(key, "all");
+  const key = `admin:${playerId}`, group = tennistownTypeGroup(eventType);
+  if (!tennistownTypeShows(group, tennistownTypeChoice.get(key) ?? "double")) tennistownTypeChoice.set(key, group === "team" ? "all" : group);
 }
 
 const tennistownTypeRow = (result, key, line) => `<li class="tt-result" data-tt-type="${tennistownTypeGroup(result.event_type)}"${
@@ -1106,7 +1107,7 @@ const tennistownTypeRow = (result, key, line) => `<li class="tt-result" data-tt-
 // 회원 프로필 대회 탭의 성적 목록. 읽기 전용이다.
 function tennistownResults(playerId) {
   const results = tennistown.results.filter(result => result.player_id === playerId);
-  return `<section class="tt-results-section" aria-labelledby="tt-results-title"><h3 id="tt-results-title">대회 성적${results.length ? ` ${results.length}건` : ""}</h3>
+  return `<section class="tt-results-section" aria-labelledby="tt-results-title"><h3 id="tt-results-title">대회 성적</h3>
     ${results.length ? `${tennistownTypeFilter(results, `profile:${playerId}`)}<ul class="list tt-results is-readonly">${results.map(result => `${tennistownTypeRow(result, `profile:${playerId}`, tennistownResultLine(result, false))}</li>`).join("")}</ul>${tennistownTypeEmpty(results, `profile:${playerId}`)}`
       : '<p class="meta">등록된 대회 성적이 없습니다.</p>'}</section>`;
 }
@@ -1637,7 +1638,7 @@ function tennistownSection(player) {
       <label class="chip"><input type="checkbox" name="tt_not_joined"${player.tt_not_joined ? " checked" : ""}>미가입</label>
       <button>저장</button>
     </form>
-    <h4>대회 성적 ${results.length}건</h4>
+    <h4>대회 성적</h4>
     <details class="tt-add" id="tt-add-${id}" data-player-group><summary>기록 추가</summary>
       <form class="tt-form" data-action="tt-result" data-player="${id}" data-tt-form>${tennistownFields({}, player.id)}
         <div class="ball-entry-buttons tt-wide"><button>기록 추가</button></div></form></details>
