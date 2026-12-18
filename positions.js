@@ -54,3 +54,56 @@ export function primaryPosition(ladderRows) {
   if (ad.rate === deuce.rate) return "tie";
   return ad.rate > deuce.rate ? "ad" : "deuce";
 }
+
+// 페어 순위에 오르는 최소 경기 수(무승부 제외). 이보다 적으면 운이 크게 섞인다.
+export const pairMinGames = 3;
+
+// 래더 경기만 센다. 두 사람을 한 쌍으로 묶어 승·패·무와 자리별(누가 듀스였는지) 성적을 낸다.
+// score는 (승+1)/(승패+2)로, 1전 1승이 5전 4승보다 앞서지 않게 한다. 정렬과 추천에만 쓰고 화면에는 실제 승률을 보인다.
+export function pairStats(data, include = () => true) {
+  const meetings = new Set(data.meetings.map(meeting => meeting.id));
+  const pairs = new Map();
+  const blank = () => ({ wins: 0, losses: 0, draws: 0 });
+  for (const match of data.matches) {
+    if (!meetings.has(match.meeting_id) || match.canceled || match.mode !== "ladder" ||
+        match.score_a == null || match.score_b == null) continue;
+    for (const [team, own, other] of [["a", match.score_a, match.score_b], ["b", match.score_b, match.score_a]]) {
+      const ids = [match[team + "1"], match[team + "2"]];
+      if (!ids.every(include)) continue;
+      const key = [...ids].sort().join("|");
+      const pair = pairs.get(key) ?? { ids: [...ids].sort(), ...blank(), sides: {} };
+      const outcome = Math.sign(own - other);
+      const field = outcome > 0 ? "wins" : outcome < 0 ? "losses" : "draws";
+      pair[field]++;
+      const deuce = match[team + "_deuce"];
+      if (deuce && ids.includes(deuce)) (pair.sides[deuce] ??= blank())[field]++;
+      pairs.set(key, pair);
+    }
+  }
+  return [...pairs.values()].map(pair => withRate({
+    ...pair, sides: Object.fromEntries(Object.entries(pair.sides).map(([id, side]) => [id, withRate(side)]))
+  }));
+}
+
+function withRate(record) {
+  const decided = record.wins + record.losses;
+  return {
+    ...record, decided, total: decided + record.draws,
+    rate: decided ? Math.round(100 * record.wins / decided) : null,
+    score: (record.wins + 1) / (decided + 2)
+  };
+}
+
+// 한 선수가 듀스(포)나 애드(백)에 섰을 때 가장 잘 맞은 파트너. 자리 기록이 있는 경기만 센다.
+export function bestPartners(pairs, player, minGames = pairMinGames) {
+  const result = {};
+  for (const side of ["deuce", "ad"]) {
+    const options = pairs.filter(pair => pair.ids.includes(player)).map(pair => {
+      const partner = pair.ids.find(id => id !== player);
+      const record = pair.sides[side === "deuce" ? player : partner];
+      return record ? { partner, ...record } : null;
+    }).filter(item => item && item.decided >= minGames && item.wins > item.losses);
+    result[side] = options.sort((a, b) => b.score - a.score || b.decided - a.decided)[0] ?? null;
+  }
+  return result;
+}

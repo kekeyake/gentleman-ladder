@@ -1,5 +1,5 @@
-import { calculateRatingDetails, matchStakes, placementMatches, scoreKind } from "./rating.js?v=rating-v10";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition } from "./positions.js?v=1";
+import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v11";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=2";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
@@ -11,11 +11,21 @@ const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
-let session;
-try {
-  session = admin ? JSON.parse(sessionStorage.getItem(storageKey)) : null;
-} catch {
-  session = null;
+// "로그인 유지"를 고르면 localStorage에 두어 카카오톡 인앱 브라우저를 닫았다 열어도 남고, 아니면 창을 닫을 때 지워지는 sessionStorage에 둔다.
+// 갱신한 세션은 처음 저장한 곳에 그대로 다시 쓴다.
+let session = null;
+let rememberLogin = false;
+if (admin) {
+  for (const [storage, remember] of [[() => localStorage, true], [() => sessionStorage, false]]) {
+    try {
+      const saved = JSON.parse(storage().getItem(storageKey));
+      if (saved) {
+        session = saved;
+        rememberLogin = remember;
+        break;
+      }
+    } catch {}
+  }
 }
 let selected = params.get("meeting");
 let selectedRound = null;
@@ -159,7 +169,8 @@ function scheduleSnapshot(meeting) {
   ]);
 }
 
-const closeMatchLimit = 150;
+// 접전 기준: 화면의 예상 승률과 같은 계산으로 40:60 안에 들게 맞춘다(예전에는 팀 평균 150점 차이였는데, 이 차이는 70:30 가까이까지 허용했다).
+const closeMatchLimit = 0.1;
 
 function generateSchedule(meeting, rounds, mode, style = "close") {
   const firstRound = nextRound(meeting.id);
@@ -196,8 +207,8 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
   }
 
   byMeeting(meeting.id).forEach(record);
-  const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
-  const rating = id => ratingOf.get(id) ?? 1000;
+  const details = ratingDetails();
+  const expectedOf = (teamA, teamB) => teamExpected(details, teamA, teamB, data.players);
   const previousMeeting = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason &&
     `${item.meeting_date}|${item.starts_at ?? ""}` < `${meeting.meeting_date}|${meeting.starts_at ?? ""}`)
     .sort((a, b) => `${b.meeting_date}|${b.starts_at ?? ""}`.localeCompare(`${a.meeting_date}|${a.starts_at ?? ""}`))[0];
@@ -211,7 +222,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
     increment(allPartners, key(match.b1, match.b2));
     for (const first of [match.a1, match.a2]) for (const second of [match.b1, match.b2]) increment(allOpponents, key(first, second));
   }
-  // 접전 위주: 같은 날 파트너 중복 → 팀 평균 차이의 150점 초과분 → 나머지 비용 순으로 비교한다.
+  // 접전 위주: 같은 날 파트너 중복 → 예상 승률이 40:60을 벗어난 정도 → 나머지 비용 순으로 비교한다.
   // 골고루 섞기: 모든 기준을 한 비용으로 합치고, 같은 파트너·상대 반복을 더 강하게 피한다.
   const weights = style === "mix"
     ? { balance: 0.25, today: 1.5, history: 1 }
@@ -222,10 +233,9 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
     let repeats = 0;
     let cost = 0;
     for (const [teamA, teamB] of matchups) {
-      const average = team => (rating(team[0]) + rating(team[1])) / 2;
-      const gap = Math.abs(average(teamA) - average(teamB));
+      const gap = Math.abs(expectedOf(teamA, teamB) - 0.5);
       excess += Math.max(0, gap - closeMatchLimit);
-      cost += weights.balance * gap / 10;
+      cost += weights.balance * gap * 100;
       for (const team of [teamA, teamB]) {
         const pair = key(...team);
         if (fixedKeys.has(pair)) continue;
@@ -346,10 +356,15 @@ function message(text, error = false) {
 
 noticeClose.addEventListener("click", () => message(""));
 
-function storeSession(next) {
+function storeSession(next, remember = rememberLogin) {
   session = next;
-  if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
-  else sessionStorage.removeItem(storageKey);
+  rememberLogin = Boolean(next) && remember;
+  for (const [storage, keep] of [[() => localStorage, rememberLogin], [() => sessionStorage, !rememberLogin]]) {
+    try {
+      if (next && keep) storage().setItem(storageKey, JSON.stringify(next));
+      else storage().removeItem(storageKey);
+    } catch {}
+  }
 }
 
 async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
@@ -1913,7 +1928,7 @@ function automaticSchedulePanel(meeting) {
         <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
-      <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 팀 평균 차이를 되도록 ${closeMatchLimit}점 이내로 맞춰요. 골고루 섞기는 점수 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
+      <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 예상 승률을 되도록 40:60 안으로 맞춰요. 골고루 섞기는 승률 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
       <p class="meta">${firstRound}순서부터 추가합니다.</p>
       <button class="secondary">${draft?.rounds ? "초안 다시 만들기" : "대진 초안 만들기"}</button>
     </form>` : ""}
@@ -2701,7 +2716,7 @@ root.addEventListener("submit", event => {
     if (action === "login") {
       storeSession(await api("/auth/v1/token?grant_type=password", {
         method: "POST", auth: false, body: { email: text("email"), password: form.get("password") }
-      }));
+      }), form.has("remember"));
     }
     if (action === "player") {
       const kind = text("kind");
