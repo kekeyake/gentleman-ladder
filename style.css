@@ -774,7 +774,14 @@ details summary { font-size: .9375rem; }
 .ball-stock-warning { padding: 8px 12px; border: 1px solid var(--error-line); border-radius: 8px; color: var(--error-ink); background: var(--error-wash); font-weight: 600; }
 .ball-purchase-form { display: grid; grid-template-columns: minmax(0, 1fr) 7em auto; align-items: end; gap: 8px; }
 .ball-purchase-form button { min-height: var(--control-h, 44px); }
-.ball-purchases > summary { min-height: 44px; padding-block: 10px; color: var(--primary); }
+.ball-purchases > summary, .ball-history > summary { min-height: 44px; padding-block: 10px; color: var(--primary); }
+.ball-history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; }
+.ball-history-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.ball-history-main time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ball-history-main strong { min-width: 0; overflow-wrap: anywhere; }
+.ball-history-courts { grid-column: 1; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.ball-history-courts > span { white-space: nowrap; }
+.ball-history-total { grid-column: 2; grid-row: 1 / span 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ball-purchase-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .ball-purchase-row button { min-height: 36px; padding-inline: 10px; font-size: .84rem; color: var(--muted); background: var(--paper); }
 @media (max-width: 480px) {

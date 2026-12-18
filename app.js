@@ -654,6 +654,23 @@ function ballEntryRow(entry) {
       </form></details></li>`;
 }
 
+// 모임 날짜별 사용 이력. 재고 계산과 같은 범위(첫 구매일부터 오늘까지)의 모임을 최신순으로 보여주므로 합계가 재고의 "사용"과 같다.
+// 취소된 모임은 사용량 0이라 뺀다. 마감 전 모임은 코트 수만큼(저장된 값이 있으면 그 값) 이미 재고에 들어 있어 "확정 전"으로 표시한다.
+function ballHistory(stock) {
+  const meetings = ballRangeMeetings(stock.startDate).filter(meeting => !meeting.cancellation_reason)
+    .sort((a, b) => b.meeting_date.localeCompare(a.meeting_date) || String(b.starts_at ?? "").localeCompare(String(a.starts_at ?? "")));
+  if (!meetings.length) return "";
+  const manyYears = meetings[0].meeting_date.slice(0, 4) !== meetings.at(-1).meeting_date.slice(0, 4);
+  const total = meetings.reduce((sum, meeting) => sum + meetingBallTotal(meeting), 0);
+  const row = meeting => `<li class="ball-history-row">
+      <div class="ball-history-main"><time datetime="${escapeHtml(meeting.meeting_date)}">${escapeHtml(manyYears ? meeting.meeting_date : meeting.meeting_date.slice(5))}</time>
+        <strong>${escapeHtml(meeting.venue)}</strong>${meeting.closed ? "" : '<span class="badge">확정 전</span>'}</div>
+      <span class="ball-history-courts">${meeting.courts.map(court => `<span>${escapeHtml(court)} ${courtBallCount(meeting, court)}캔</span>`).join(" · ")}</span>
+      <strong class="ball-history-total"><span class="visually-hidden">합계 </span>${meetingBallTotal(meeting)}캔</strong></li>`;
+  return `<details class="ball-history"><summary>사용 이력 ${meetings.length}건 · ${total}캔</summary>
+    <ul class="list">${meetings.map(row).join("")}</ul></details>`;
+}
+
 function ballStockPanel() {
   if (!balls) return `<section class="panel" id="ball-stock"><h2>캔볼 재고</h2>
     <p class="meta">Supabase에서 ball-stock.sql을 실행하면 캔볼 재고를 관리할 수 있습니다.</p></section>`;
@@ -670,7 +687,7 @@ function ballStockPanel() {
   return `<section class="panel stack" id="ball-stock"><h2>캔볼 재고</h2>${summary}
     <form class="ball-entry-form" data-action="ball-purchase">${ballEntryFields()}
       <div class="ball-entry-buttons"><button>기록 추가</button></div>
-    </form>${list}</section>`;
+    </form>${list}${stock.startDate ? ballHistory(stock) : ""}</section>`;
 }
 
 function meetingLabel(meeting) {
