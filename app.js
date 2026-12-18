@@ -562,15 +562,18 @@ function meetingBallTotal(meeting) {
   return meeting.courts.reduce((sum, court) => sum + courtBallCount(meeting, court), 0);
 }
 
+// 재고 계산에 들어가는 모임: 첫 구매일부터 오늘까지. 재고의 "사용"과 사용 이력이 같은 범위를 쓰도록 한곳에 둔다.
+function ballRangeMeetings(startDate) {
+  return data.meetings.filter(meeting => meeting.meeting_date >= startDate && meeting.meeting_date <= today());
+}
+
 function ballStock() {
   if (!balls) return null;
   if (!admin) return { purchased: balls.purchased_cans ?? 0, used: balls.used_cans ?? 0, startDate: balls.start_date };
   const purchases = balls.purchases;
   if (!purchases.length) return { purchased: 0, used: 0, startDate: null };
   const startDate = purchases.reduce((min, item) => item.purchased_on < min ? item.purchased_on : min, purchases[0].purchased_on);
-  const used = data.meetings
-    .filter(meeting => meeting.meeting_date >= startDate && meeting.meeting_date <= today())
-    .reduce((sum, meeting) => sum + meetingBallTotal(meeting), 0);
+  const used = ballRangeMeetings(startDate).reduce((sum, meeting) => sum + meetingBallTotal(meeting), 0);
   return { purchased: purchases.reduce((sum, item) => sum + entryCans(item), 0), used, startDate };
 }
 
