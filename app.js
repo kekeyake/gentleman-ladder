@@ -741,8 +741,7 @@ function matchCard(match, meeting, editable) {
   const isCorrectionTarget = editable && match.id === correctionMatchId;
   const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtNumber ?? courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
-    <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
-    ${status ? `<span class="meta">${status}</span>` : ""}</span>`;
+    <span class="meta">${[match.mode === "ladder" ? "래더" : "일반", status].filter(Boolean).join(" · ")}</span></span>`;
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
     return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
@@ -1398,6 +1397,12 @@ function adminHistoryRow(row) {
     return `<span class="history-person"><strong>${matchPlayerName(id)}</strong>
       ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}</span>`;
   }).join('<span class="history-slash" aria-hidden="true">/</span>');
+  // 타이브레이크는 메타 글자로 쓰고, 배지는 한 줄에 하나만 쓴다. 시간 종료와 자리 미기록이 함께면 시간 종료만 배지이고 자리 미기록은 글자로 적는다.
+  const kind = matchScoreKind(match), noSide = !match.a_deuce || !match.b_deuce;
+  const historyNotes = {
+    text: [...(kind === "tiebreak" ? ["타이브레이크"] : []), ...(kind === "timed" && noSide ? ["자리 미기록"] : [])],
+    badge: kind === "timed" ? "시간 종료" : noSide ? "자리 미기록" : ""
+  };
   return `<li class="history-game">
     <div class="history-game-line"><div class="history-lineup">
       <div class="history-duo">${pair([profilePlayer, row.partner], mine)}</div><span class="meta">vs</span>
@@ -1405,9 +1410,8 @@ function adminHistoryRow(row) {
     </div><div class="history-result">${historyResult(row)}${matchChange(match, profilePlayer) ? deltaChip(matchChange(match, profilePlayer).delta) : ""}</div></div>
     ${matchChange(match, profilePlayer) ? `<p class="rating-reason">${reasonHtml(matchChange(match, profilePlayer).reason)}</p>` : ""}
     <div class="meta history-game-meta">
-      <span>${escapeHtml(meeting.meeting_date)} · ${match.round}순서 · ${escapeHtml(match.court)} · ${match.mode === "ladder" ? "래더" : "일반"}</span>
-      ${matchScoreKind(match) === "timed" ? '<span class="badge history-time">시간 종료</span>' : matchScoreKind(match) === "tiebreak" ? '<span class="badge">타이브레이크</span>' : ""}
-      ${!match.a_deuce || !match.b_deuce ? '<span class="badge">자리 미기록</span>' : ""}
+      <span>${[escapeHtml(meeting.meeting_date), `${match.round}순서`, escapeHtml(match.court), match.mode === "ladder" ? "래더" : "일반", ...historyNotes.text].join(" · ")}</span>
+      ${historyNotes.badge ? `<span class="badge">${historyNotes.badge}</span>` : ""}
       <button type="button" class="secondary history-edit" data-profile-jump="${escapeHtml(match.id)}">경기 정정</button>
     </div></li>`;
 }
@@ -1738,14 +1742,15 @@ function updateTennistownCheck() {
 
 function playerListItem(player) {
   const isMember = player.kind === "member";
-  const badge = isMember ? player.club_role || "클럽원" : "게스트";
-  const badgeClass = isMember ? (player.club_role ? "badge role" : "badge") : "badge guest";
+  // 직책·구분은 메타 글자로, 배지는 보관 상태에만 쓴다. 클럽원·게스트 목록에서는 구분이 제목에 있으므로 직책만 적고, 구분이 섞이는 보관 목록에서는 구분도 적는다.
+  const kindText = player.club_role || (isMember ? "클럽원" : "게스트");
   const name = escapeHtml(player.nickname);
   const id = escapeHtml(player.id);
   const archiveButton = `<button type="button" class="secondary player-archive" data-click="archive-player" data-id="${id}" aria-label="${name} 보관">보관</button>`;
   const kindButton = `<button type="button" class="secondary" data-click="change-player-kind" data-id="${id}" aria-label="${name} ${isMember ? "게스트로 전환" : "클럽원으로 전환"}">${isMember ? "게스트로 전환" : "클럽원 전환"}</button>`;
   const identity = `<div class="player-list-identity"><strong>${name}</strong>
-      ${player.archived || player.club_role ? `<span class="${badgeClass}">${escapeHtml(badge)}</span>` : ""}
+      ${player.archived ? '<span class="badge">보관</span>' : ""}
+      ${player.archived || player.club_role ? `<span class="meta">${escapeHtml(kindText)}</span>` : ""}
       ${player.note ? `<span class="meta">${escapeHtml(player.note)}</span>` : ""}
       ${isGuest(player) && Number.isFinite(player.start_rating) ? `<span class="meta">시작 ${player.start_rating.toLocaleString("ko-KR")}점</span>` : ""}</div>`;
   if (player.archived) return `<li><div class="player-list-row">${identity}</div>
@@ -1926,7 +1931,7 @@ function automaticSchedulePanel(meeting) {
       <h3>${draft.importText ? "가져온 대진" : "대진 초안"} · ${draft.matches.length}경기</h3>
       ${matchCountSummary(meeting, byMeeting(meeting.id), { id: "draft-match-counts", open: true, draft: draft.matches })}
       <ul class="list">${draft.matches.map(match => `<li>
-        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="badge">${match.mode === "ladder" ? "래더" : "일반"}</span>
+        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="meta">${match.mode === "ladder" ? "래더" : "일반"}</span>
         <div class="match-line">${["a", "b"].map(team => `<span>${[match[team + "1"], match[team + "2"]].map(id => {
           const side = returnSide(match, team, id);
           return `${matchPlayerName(id)}${side ? ` <small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}`;
@@ -2133,8 +2138,8 @@ function adminMeetingView() {
   return `<section class="panel stack meeting-head">
       <div class="meeting-head-select">${meetingSelector()}
         <button type="button" class="secondary" data-click="new-meeting">새 모임</button></div>
-      <div class="row">${meetingSchedule(meeting)}<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>
-      ${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>' : ""}</div>
+      <div class="row">${meetingSchedule(meeting)}${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>'
+        : `<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>`}</div>
       ${canceled ? meetingCancellationNotice(meeting) : ""}
       <div class="meeting-actions" role="group" aria-label="모임 관리">
       <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
