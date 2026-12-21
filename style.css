@@ -1254,41 +1254,25 @@ button.cal-cell.is-selected::after { background: #fff; }
 .month-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
 .month-nav h3 { margin: 0; text-align: center; }
 .month-nav button { min-height: 44px; padding: 0; font-size: 1.25rem; line-height: 1; }
-.row-chevron { flex: none; width: 8px; height: 8px; margin-inline: 4px 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
 .court-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 12px; border-radius: 8px; background: var(--canvas); }
 
 /* ───────── 클럽 운영: 코트 예약 ───────── */
 .court-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 0; }
-.stack > .court-list { margin-top: 12px; }
 .court-summary > div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .court-summary dt { color: var(--muted); font-size: .8rem; }
 .court-summary dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .court-tools { display: flex; gap: 8px; }
 .court-tools > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
 .court-tool-panel { margin-top: 12px; }
-.court-row > summary {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title title chev" "sub btn chev";
-  align-items: center; gap: 2px 8px; min-height: 44px; padding: 4px 0; list-style: none; cursor: pointer;
-}
-.court-row > summary::-webkit-details-marker { display: none; }
-.court-list > li { padding: 0; }
-.court-item { border-radius: 8px; }
-.court-item:has(.court-row[open]) { background: var(--canvas); }
-.court-item:has(.court-row[open]) > .court-row > summary { padding-inline: 10px; }
-.court-item:has(.court-row[open]) .court-form { margin: 0 10px 10px; padding: 0; }
-.court-title { grid-area: title; min-width: 0; }
-.court-sub { grid-area: sub; min-width: 0; overflow-wrap: anywhere; }
-.court-quick { grid-area: btn; min-height: 36px; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
-.court-row > summary .row-chevron { grid-area: chev; }
-.court-item.is-canceled .court-title { color: var(--muted); font-weight: 600; }
 .court-form .court-wide, .court-cancel.court-wide { grid-column: 1 / -1; }
 .court-cancel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .court-cancel[hidden] { display: none; }
 .court-import textarea { width: 100%; min-height: 8em; }
 .court-preview h4 { margin: 4px 0; font-size: .9rem; }
 .court-errors { color: var(--error-ink); }
-.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
-.court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto auto; align-items: end; gap: 8px; }
+.court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
+.court-form [data-money][hidden] { display: none; }
 @media (max-width: 620px) {
   .court-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -1296,6 +1280,51 @@ button.cal-cell.is-selected::after { background: #fff; }
   .court-cancel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-account-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .court-account-form .field { grid-column: 1 / -1; }
-  .court-account-add button { grid-column: 1 / -1; }
+  .court-account-add button, .court-account-form .cb-free-check { grid-column: 1 / -1; }
 }
 .court-preview .chip { height: auto; min-height: 40px; padding-block: 8px; line-height: 1.35; }
+
+/* ───────── 코트 예약 판(날짜 × 코트) ───────── */
+.cb-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #E3C766; border-radius: 8px; background: #FFF4CC; color: #5C4200; }
+.cb-note p { min-width: 0; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.cb-note button { flex: none; min-height: 36px; padding-inline: 12px; font-size: .875rem; }
+.cb-note-add { align-self: flex-start; min-height: 36px; padding-inline: 12px; font-size: .875rem; }
+.cb-note-form { display: grid; gap: 8px; }
+.cb-note-form p { margin: 0; }
+.cb-todo h4, .cb-detail h4 { margin: 0 0 6px; font-size: .95rem; }
+.cb-todo li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 4px; }
+.cb-todo li > span { min-width: 0; overflow-wrap: anywhere; }
+.cb-quick { flex: none; min-height: 36px; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
+.cb-scroll { overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--line); border-radius: 8px; }
+.cb-board { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.cb-board.many { min-width: calc(48px + var(--cb-cols) * 88px); }
+.cb-board th, .cb-board td { padding: 3px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.cb-board tbody tr:last-child > * { border-bottom: 0; }
+.cb-board thead th { padding-block: 6px; color: var(--muted); font-size: .78rem; font-weight: 700; text-align: center; }
+.cb-board th.cb-date { position: sticky; left: 0; z-index: 1; width: 48px; padding-inline: 5px; background: var(--paper); border-right: 1px solid var(--line); font-size: .78rem; font-weight: 700; text-align: left; }
+.cb-board th.cb-date small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
+.cb-board thead th.cb-date { color: var(--muted); }
+.cb-board tbody th.cb-date { padding-top: 8px; color: var(--ink); }
+button.cb-cell { display: flex; flex-direction: column; justify-content: center; gap: 1px; width: 100%; min-width: 0; min-height: 44px; padding: 4px 5px; border: 1px solid transparent; border-radius: 6px; text-align: left; font-size: .78rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; cursor: pointer; }
+button.cb-cell + button.cb-cell { margin-top: 4px; }
+button.cb-cell small { display: block; font-size: .75rem; font-weight: 500; }
+button.cb-c0, button.cb-c0:hover:not(:disabled) { background: #DCEFEB; color: #0B4A42; }
+button.cb-c1, button.cb-c1:hover:not(:disabled) { background: #EBE2F5; color: #4A2A6E; }
+button.cb-c2, button.cb-c2:hover:not(:disabled) { background: #DCE9F8; color: #143F75; }
+button.cb-c3, button.cb-c3:hover:not(:disabled) { background: #FCE5CF; color: #7A3A05; }
+button.cb-free, button.cb-free:hover:not(:disabled) { background: #E6E7E3; color: #3D423F; }
+button.cb-cell.is-canceled, button.cb-cell.is-canceled:hover:not(:disabled) { background: transparent; color: var(--muted); border: 1px dashed var(--control-line); font-weight: 600; }
+button.cb-empty, button.cb-empty:hover:not(:disabled) { background: transparent; color: #B3BAB5; align-items: center; font-size: 1rem; font-weight: 400; }
+button.cb-empty:hover:not(:disabled) { background: var(--surface-muted); }
+button.cb-cell[aria-expanded="true"] { outline: 2px solid var(--primary); outline-offset: 1px; }
+button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
+.cb-scroll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.cb-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; }
+.cb-legend li { display: flex; align-items: center; gap: 6px; font-size: .875rem; }
+.cb-swatch { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .18); }
+.cb-swatch.cb-c0 { background: #DCEFEB; } .cb-swatch.cb-c1 { background: #EBE2F5; } .cb-swatch.cb-c2 { background: #DCE9F8; } .cb-swatch.cb-c3 { background: #FCE5CF; }
+.cb-detail { padding: 12px; border-radius: 8px; background: var(--canvas); scroll-margin-block: 12px; }
+.cb-detail:focus { outline: none; }
+.cb-detail .court-form { padding: 0; background: none; }
+.cb-empty-actions { display: flex; gap: 8px; }
+.cb-empty-actions > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; }

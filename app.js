@@ -1,7 +1,7 @@
 import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v12";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=2";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
-import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary } from "./courts.js?v=4";
+import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=5";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
@@ -88,6 +88,8 @@ let courtMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).fo
 let courtImport = null;
 // 펼쳐 둔 도구: "add"(예약 추가), "import"(AI 등록), 없으면 null.
 let courtTool = null;
+let courtDetail = null; // 판 아래에 여는 패널: {type: "booking", id} | {type: "empty", date, court} | {type: "add", date, court}
+let courtNoteEdit = false;
 let tennistown = null;
 // 출전 확인에서 고른 대회일·대회 종류·등급·결과 탭, 접힌 칸의 펼침 상태. 대회일이 null이면 오늘이다.
 // 열 때마다(회원 다이얼로그) 처음 상태로 돌아가고, 대회일·등급을 바꿔 결과만 다시 그릴 때는 그대로 둔다.
@@ -519,11 +521,12 @@ async function load() {
 async function loadLedger() {
   if (!admin) return null;
   try {
-    const [courtAccounts, courtBookings] = await Promise.all([
+    const [courtAccounts, courtBookings, courtNotes] = await Promise.all([
       adminRecords("court_accounts", "sort_order.asc,created_at.asc"),
-      adminRecords("court_bookings", "play_date.asc,starts_at.asc")
+      adminRecords("court_bookings", "play_date.asc,starts_at.asc"),
+      rest("court_month_notes", "?select=*&order=month.asc&limit=200") // month가 기본키라 id 정렬을 붙이는 adminRecords를 쓰지 않는다
     ]);
-    return { courtAccounts, courtBookings };
+    return { courtAccounts, courtBookings, courtNotes };
   } catch {
     return null;
   }
@@ -797,51 +800,128 @@ function courtHourOptions(selected) {
   return hours.map(hour => `<option value="${hour}"${hour === selected ? " selected" : ""}>${hour}시</option>`).join("");
 }
 
-function courtFields(booking = {}) {
-  const canceled = booking.status === "canceled";
+const hhmm = time => String(time ?? "").slice(0, 5);
+const courtMonthBookings = month => ledger.courtBookings.filter(booking => booking.play_date.slice(0, 7) === month);
+const courtFreeAccount = () => activeCourtAccounts().find(account => !isClubExpense(account));
+// 클럽 이름 뒤에 붙는 조사(으로/로)
+const withRo = text => { const code = text.charCodeAt(text.length - 1) - 0xAC00; return text + (code >= 0 && code <= 11171 && code % 28 !== 0 && code % 28 !== 8 ? "으로" : "로"); };
+
+// 새 예약(booking에 id가 없음)의 시간은 그 달 평소 시간으로 시작한다. 클럽 비용 아님 계정은 예약번호·금액·신청일·지급일·상태를 숨기고(비활성) 저장 때 비운다.
+function courtFields(booking = {}, usual = null) {
   const accounts = ledger.courtAccounts.filter(account => !account.archived || account.id === booking.account_id);
-  const start = booking.starts_at ? courtHour(booking.starts_at) : 20;
-  const end = booking.ends_at ? courtHour(booking.ends_at) : 22;
+  const current = accounts.find(account => account.id === booking.account_id) ?? accounts[0];
+  const free = Boolean(current) && !isClubExpense(current) && Boolean(booking.account_id);
+  const canceled = booking.status === "canceled" && !free;
+  const start = booking.starts_at ? courtHour(booking.starts_at) : usual ? courtHour(usual.starts_at) : 20;
+  const end = booking.ends_at ? courtHour(booking.ends_at) : usual ? courtHour(usual.ends_at) : 22;
   const day = value => escapeHtml(value ?? "");
-  return `<label class="field court-wide">계정<select name="account_id">${accounts.map(account =>
-      `<option value="${escapeHtml(account.id)}"${account.id === booking.account_id ? " selected" : ""}>${escapeHtml(account.label)}</option>`).join("")}</select></label>
-    <label class="field">예약번호<input name="booking_no" maxlength="30" value="${day(booking.booking_no)}" inputmode="numeric"></label>
+  const money = free ? " hidden" : "";
+  const off = free ? " disabled" : "";
+  return `<label class="field court-wide">계정<select name="account_id" data-usual-start="${usual ? courtHour(usual.starts_at) : ""}" data-usual-end="${usual ? courtHour(usual.ends_at) : ""}">${accounts.map(account =>
+      `<option value="${escapeHtml(account.id)}" data-free="${isClubExpense(account) ? "" : "1"}"${account.id === booking.account_id ? " selected" : ""}>${escapeHtml(account.label)}</option>`).join("")}</select></label>
+    <label class="field" data-money${money}>예약번호<input name="booking_no" maxlength="30" value="${day(booking.booking_no)}" inputmode="numeric"${off}></label>
     <label class="field">이용일<input type="date" name="play_date" value="${day(booking.play_date ?? today())}" required></label>
     <label class="field">시작<select name="starts_at">${courtHourOptions(start)}</select></label>
     <label class="field">끝<select name="ends_at">${courtHourOptions(end)}</select></label>
     <label class="field">코트(번)<input type="number" name="court" min="1" max="20" inputmode="numeric" value="${booking.court ?? ""}" required></label>
-    <label class="field">금액(원)<input type="number" name="amount" min="0" max="10000000" step="500" inputmode="numeric" value="${booking.amount ?? ""}" required></label>
-    <label class="field">신청일<input type="date" name="applied_on" value="${day(booking.applied_on ?? (booking.id ? "" : today()))}"></label>
-    <label class="field">지급일<input type="date" name="reimbursed_on" value="${day(booking.reimbursed_on ?? (booking.id ? "" : today()))}"></label>
-    <label class="field">상태<select name="status"><option value="paid"${canceled ? "" : " selected"}>결제완료</option><option value="canceled"${canceled ? " selected" : ""}>예약취소</option></select></label>
+    <label class="field" data-money${money}>금액(원)<input type="number" name="amount" min="0" max="10000000" step="500" inputmode="numeric" value="${booking.amount ?? ""}" required${off}></label>
+    <label class="field" data-money${money}>신청일<input type="date" name="applied_on" value="${day(booking.applied_on ?? (booking.id ? "" : today()))}"${off}></label>
+    <label class="field" data-money${money}>지급일<input type="date" name="reimbursed_on" value="${day(booking.reimbursed_on ?? (booking.id ? "" : today()))}"${off}></label>
+    <label class="field" data-money${money}>상태<select name="status"${off}><option value="paid"${canceled ? "" : " selected"}>결제완료</option><option value="canceled"${canceled ? " selected" : ""}>예약취소</option></select></label>
     <label class="field court-wide">메모<input name="note" maxlength="200" value="${day(booking.note)}"></label>
-    <div class="court-cancel court-wide"${canceled ? "" : " hidden"}>
-      <label class="field">취소일<input type="date" name="canceled_on" value="${day(booking.canceled_on)}"></label>
-      <label class="field">사유<select name="cancel_reason"><option value="">선택 안 함</option>${Object.entries(courtReasons).map(([value, label]) =>
+    <div class="court-cancel court-wide" data-money${canceled ? "" : " hidden"}>
+      <label class="field">취소일<input type="date" name="canceled_on" value="${day(booking.canceled_on)}"${off}></label>
+      <label class="field">사유<select name="cancel_reason"${off}><option value="">선택 안 함</option>${Object.entries(courtReasons).map(([value, label]) =>
         `<option value="${value}"${booking.cancel_reason === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
-      <label class="field">환불액(원)<input type="number" name="refund_amount" min="0" step="10" inputmode="numeric" value="${booking.refund_amount ?? ""}"></label>
-      <label class="field">반환일<input type="date" name="returned_on" value="${day(booking.returned_on)}"></label>
+      <label class="field">환불액(원)<input type="number" name="refund_amount" min="0" step="10" inputmode="numeric" value="${booking.refund_amount ?? ""}"${off}></label>
+      <label class="field">반환일<input type="date" name="returned_on" value="${day(booking.returned_on)}"${off}></label>
     </div>`;
 }
 
-function courtRow(booking) {
-  const id = escapeHtml(booking.id);
-  const flag = bookingFlag(booking);
-  const canceled = booking.status === "canceled";
-  const returned = booking.returned_on ? ` · <span class="nowrap">반환 ${dateParts(booking.returned_on).month}/${dateParts(booking.returned_on).day}</span>` : "";
-  const detail = canceled
-    ? [courtAccountLabel(booking.account_id), `취소${booking.cancel_reason ? `(${courtReasons[booking.cancel_reason]})` : ""}`,
-      booking.refund_amount != null ? `환불 ${won(booking.refund_amount)}` : ""].filter(Boolean).map(text => `<span class="nowrap">${escapeHtml(text)}</span>`).join(" · ") + returned
-    : escapeHtml(`${courtAccountLabel(booking.account_id)} · ${won(booking.amount)}`);
-  const quick = flag === "return" ? ["returned_on", "반환 받음"] : flag === "unpaid" ? ["reimbursed_on", "보냄"] : null;
-  return `<li class="court-item${canceled ? " is-canceled" : ""}"><details class="court-row" id="court-row-${id}" data-player-group>
-      <summary><strong class="court-title">${escapeHtml(shortDay(booking.play_date))} ${courtTime(booking)} · ${booking.court}번 코트</strong>
-        <span class="court-sub meta">${detail}${flag === "reason" ? ` <span class="badge">${courtFlags.reason}</span>` : ""}</span>
-        ${quick ? `<button type="button" class="secondary court-quick" data-click="court-mark" data-id="${id}" data-field="${quick[0]}">${quick[1]}</button>` : ""}
-        <span class="row-chevron" aria-hidden="true"></span></summary>
-      <form class="court-form" data-action="court-booking-edit" data-id="${id}">${courtFields(booking)}
+// ── 날짜 × 코트 판(계산은 courts.js, 여기서는 그리기만) ──
+function courtCell(booking, usual, tones) {
+  const tone = tones.get(booking.account_id) ?? "free";
+  const label = courtAccountLabel(booking.account_id);
+  const canceled = booking.status === "canceled" && tone !== "free";
+  const odd = usual && (hhmm(booking.starts_at) !== usual.starts_at || hhmm(booking.ends_at) !== usual.ends_at);
+  const second = tone === "free" ? [] : [
+    odd ? courtTime(booking) : "",
+    canceled
+      ? (booking.cancel_reason ? `취소(${courtReasons[booking.cancel_reason]})${booking.refund_amount != null ? ` · 환불 ${booking.refund_amount.toLocaleString("ko-KR")}` : ""}` : `취소 · ${courtFlags.reason}`)
+      : booking.amount.toLocaleString("ko-KR")
+  ].filter(Boolean);
+  const open = courtDetail?.type === "booking" && courtDetail.id === booking.id;
+  return `<button type="button" class="cb-cell cb-${tone}${canceled ? " is-canceled" : ""}" data-click="court-cell" data-id="${escapeHtml(booking.id)}" aria-expanded="${open}" aria-controls="court-detail"
+      aria-label="${escapeHtml(`${shortDay(booking.play_date)} ${booking.court}번 코트 ${[label, ...second].join(", ")}`)}"><span>${escapeHtml(label)}</span>${second.length ? `<small>${escapeHtml(second.join(" · "))}</small>` : ""}</button>`;
+}
+
+function courtBoardView(month) {
+  const board = courtBoard(courtMonthBookings(month), month);
+  if (!board.days.length) return '<p class="meta">이 달 예약이 없습니다.</p>';
+  const tones = accountTones(ledger.courtAccounts);
+  const emptyCell = (date, court) => {
+    const open = courtDetail && courtDetail.type !== "booking" && courtDetail.date === date && courtDetail.court === court;
+    return `<button type="button" class="cb-cell cb-empty" data-click="court-empty" data-date="${date}" data-court="${court}" aria-expanded="${Boolean(open)}" aria-controls="court-detail"
+      aria-label="${shortDay(date)} ${court}번 코트 빈 칸"><span aria-hidden="true">+</span></button>`;
+  };
+  return `<div class="cb-scroll" role="region" aria-label="코트 예약 판" tabindex="0">
+    <table class="cb-board${board.courts.length > 4 ? " many" : ""}" style="--cb-cols:${board.courts.length}">
+      <caption class="visually-hidden">${month.slice(0, 4)}년 ${Number(month.slice(5))}월 날짜별 코트 예약</caption>
+      <thead><tr><th scope="col" class="cb-date">날짜</th>${board.courts.map(court => `<th scope="col">${court}번</th>`).join("")}</tr></thead>
+      <tbody>${board.days.map(day => `<tr><th scope="row" class="cb-date"><span>${dateParts(day.date).month}/${dateParts(day.date).day}</span><small>(${dateParts(day.date).weekday})</small></th>${day.cells.map((list, index) =>
+        `<td>${list.length ? list.map(booking => courtCell(booking, board.usual, tones)).join("") : emptyCell(day.date, board.courts[index])}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div>`;
+}
+
+// 판 아래에 여는 패널: 예약 수정 / 빈 칸(클럽 비용 아님 표시·예약 추가) / 빈 칸에서 연 예약 추가
+function courtDetailPanel(month) {
+  if (!courtDetail) return "";
+  const usual = usualTime(courtMonthBookings(month));
+  const close = '<button type="button" class="secondary" data-click="court-detail-close">닫기</button>';
+  if (courtDetail.type === "booking") {
+    const booking = ledger.courtBookings.find(item => item.id === courtDetail.id);
+    if (!booking) return "";
+    const id = escapeHtml(booking.id);
+    return `<section class="cb-detail" id="court-detail" tabindex="-1" aria-label="예약 수정"><h4>${escapeHtml(`${shortDay(booking.play_date)} ${courtTime(booking)} · ${booking.court}번 코트 · ${courtAccountLabel(booking.account_id)}`)}</h4>
+      <form class="court-form" data-action="court-booking-edit" data-id="${id}">${courtFields(booking, usual)}
         <div class="ball-entry-buttons"><button>수정 저장</button>
-        <button type="button" class="secondary ball-entry-delete" data-click="delete-court-booking" data-id="${id}">삭제</button></div></form></details></li>`;
+        <button type="button" class="secondary ball-entry-delete" data-click="delete-court-booking" data-id="${id}">삭제</button>${close}</div></form></section>`;
+  }
+  const where = `${shortDay(courtDetail.date)} · ${courtDetail.court}번 코트`;
+  if (courtDetail.type === "add") {
+    return `<section class="cb-detail" id="court-detail" tabindex="-1" aria-label="예약 추가"><h4>${escapeHtml(where)} 예약 추가</h4>
+      <form class="court-form" data-action="court-booking" id="court-add-cell">${courtFields({ play_date: courtDetail.date, court: courtDetail.court }, usual)}
+        <div class="ball-entry-buttons"><button>예약 추가</button>${close}</div></form></section>`;
+  }
+  const free = courtFreeAccount();
+  return `<section class="cb-detail" id="court-detail" tabindex="-1" aria-label="빈 칸"><h4>${escapeHtml(where)}</h4>
+    <div class="cb-empty-actions">
+      <button type="button" data-click="court-free" data-date="${courtDetail.date}" data-court="${courtDetail.court}"${free ? "" : " disabled"}>${free ? escapeHtml(withRo(free.label)) + " 표시" : "클럽 비용 아님 표시"}</button>
+      <button type="button" class="secondary" data-click="court-add-here" data-date="${courtDetail.date}" data-court="${courtDetail.court}">예약 추가</button>
+    </div>${free ? "" : '<p class="meta">클럽 비용 아님 계정이 없습니다. 아래 예약 계정에서 만들거나 체크하세요.</p>'}</section>`;
+}
+
+function courtTodoList(month) {
+  const todos = courtTodos(ledger.courtBookings, month, ledger.courtAccounts);
+  if (!todos.length) return "";
+  const button = ({ booking, flag }) => {
+    const id = escapeHtml(booking.id);
+    if (flag === "reason") return `<button type="button" class="secondary cb-quick" data-click="court-todo-open" data-id="${id}">${courtFlags.reason}</button>`;
+    return `<button type="button" class="secondary cb-quick" data-click="court-mark" data-id="${id}" data-field="${flag === "return" ? "returned_on" : "reimbursed_on"}">${flag === "return" ? "반환 받음" : "보냄"}</button>`;
+  };
+  return `<section class="cb-todo" aria-labelledby="cb-todo-title"><h4 id="cb-todo-title">할 일 ${todos.length}건</h4>
+    <ul class="list">${todos.map(todo => `<li><span>${escapeHtml(`${shortDay(todo.booking.play_date)} · ${todo.booking.court}번 코트 · ${courtAccountLabel(todo.booking.account_id)}`)}</span>${button(todo)}</li>`).join("")}</ul></section>`;
+}
+
+function courtNotePanel(month) {
+  const note = ledger.courtNotes.find(item => String(item.month).slice(0, 7) === month)?.note ?? "";
+  if (courtNoteEdit) {
+    return `<form class="cb-note-form" data-action="court-note" data-month="${month}"><label class="field">${Number(month.slice(5))}월 메모<textarea name="note" maxlength="200" rows="3">${escapeHtml(note)}</textarea></label>
+      <p class="meta">200자까지. 비우고 저장하면 메모를 지웁니다.</p>
+      <div class="ball-entry-buttons"><button>저장</button><button type="button" class="secondary" data-click="court-note-edit" data-edit="0">취소</button></div></form>`;
+  }
+  if (note) return `<div class="cb-note" role="note"><p>${escapeHtml(note)}</p><button type="button" class="secondary" data-click="court-note-edit" data-edit="1">수정</button></div>`;
+  return '<button type="button" class="secondary cb-note-add" data-click="court-note-edit" data-edit="1">메모 추가</button>';
 }
 
 function courtImportPreview() {
@@ -867,6 +947,7 @@ function courtAccountsPanel() {
     return `<li class="court-account"><form class="court-account-form" data-action="court-account-edit" data-id="${id}">
         <label class="field">클럽 명칭${account.archived ? " (보관)" : ""}<input name="label" maxlength="40" value="${escapeHtml(account.label)}" required></label>
         <label class="field">예약자 이름<input name="holder_name" maxlength="30" value="${escapeHtml(account.holder_name ?? "")}" autocomplete="off"></label>
+        <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense"${isClubExpense(account) ? "" : " checked"}>클럽 비용 아님</label>
         <button>저장</button>
         <button type="button" class="secondary" data-click="court-account-archive" data-id="${id}">${account.archived ? "복구" : "보관"}</button></form></li>`;
   }).join("");
@@ -874,38 +955,40 @@ function courtAccountsPanel() {
     <ul class="list">${rows}</ul>
     <form class="court-account-form court-account-add" data-action="court-account">
       <label class="field">새 클럽 명칭<input name="label" maxlength="40" required></label>
-      <label class="field">예약자 이름<input name="holder_name" maxlength="30" autocomplete="off"></label><button>추가</button></form>
-    <p class="meta">클럽 명칭은 예약 사이트에 등록한 이름을 그대로 씁니다. 예약자 이름은 예약 화면에 보이는 본명이며 운영진만 보고, AI 붙여넣기에서 계정을 맞출 때만 씁니다.</p></details>`;
+      <label class="field">예약자 이름<input name="holder_name" maxlength="30" autocomplete="off"></label>
+      <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense">클럽 비용 아님</label><button>추가</button></form>
+    <p class="meta">클럽 명칭은 예약 사이트에 등록한 이름을 그대로 씁니다. 예약자 이름은 예약 화면에 보이는 본명이며 운영진만 보고, AI 붙여넣기에서 계정을 맞출 때만 씁니다. "클럽 비용 아님"은 요약·합계·할 일에서 빠지고 캡처 없이 판에서만 넣습니다.</p></details>`;
 }
 
 function courtsPanel() {
   if (!ledger) return `<section class="panel" id="courts">${ledgerLoadError}</section>`;
   const month = courtMonth;
-  const bookings = ledger.courtBookings.filter(booking => booking.play_date.slice(0, 7) === month)
-    .sort((a, b) => a.play_date.localeCompare(b.play_date) || String(a.starts_at).localeCompare(String(b.starts_at)) || a.court - b.court);
   const summary = monthSummary(ledger.courtBookings, month, ledger.courtAccounts);
+  const tones = accountTones(ledger.courtAccounts);
   const figures = value => [["보낸 돈", value.sent], ["돌려받은 돈", value.returned], ["돌려받을 돈", value.toReturn], ["클럽 부담", value.clubCost]];
   const nav = `<div class="month-nav"><button type="button" class="secondary" data-click="court-month" data-delta="-1" aria-label="이전 달">‹</button>
       <h3 aria-live="polite">${month.slice(0, 4)}년 ${Number(month.slice(5))}월</h3>
       <button type="button" class="secondary" data-click="court-month" data-delta="1" aria-label="다음 달">›</button></div>`;
-  const byAccount = summary.byAccount.length ? `<details class="ball-purchases" id="court-by-account" data-player-group><summary>클럽 명칭별 합계</summary>
-    <ul class="list">${summary.byAccount.map(item => `<li><strong>${escapeHtml(item.label)}</strong>
-      <span class="meta">${figures(item).map(([name, value]) => `${name} ${won(value)}`).join(" · ")}</span></li>`).join("")}</ul></details>` : "";
+  const legend = summary.byAccount.length ? `<ul class="cb-legend" aria-label="계정별 건수와 합계">${summary.byAccount.map(item =>
+    `<li><span class="cb-swatch cb-${tones.get(item.account_id)}" aria-hidden="true"></span><strong>${escapeHtml(item.label)}</strong><span class="meta">${item.count}건 · ${won(item.amount)}</span></li>`).join("")}</ul>` : "";
   return `<section class="panel stack" id="courts">${nav}
+    ${courtNotePanel(month)}
     <dl class="court-summary">${figures(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${won(value)}</dd></div>`).join("")}</dl>
-    ${byAccount}
+    ${courtTodoList(month)}
     <div class="court-tools" role="group" aria-label="예약 등록">
       <button type="button" class="${courtTool === "add" ? "" : "secondary"}" data-click="court-tool" data-tool="add" aria-expanded="${courtTool === "add"}" aria-controls="court-add">예약 추가</button>
       <button type="button" class="${courtTool === "import" ? "" : "secondary"}" data-click="court-tool" data-tool="import" aria-expanded="${courtTool === "import"}" aria-controls="court-import">AI로 한꺼번에 등록</button>
     </div>
-    ${courtTool === "add" ? `<form class="court-form court-tool-panel" id="court-add" data-action="court-booking">${courtFields()}
+    ${courtTool === "add" ? `<form class="court-form court-tool-panel" id="court-add" data-action="court-booking">${courtFields({}, usualTime(courtMonthBookings(month)))}
       <div class="ball-entry-buttons"><button>예약 추가</button></div></form>` : ""}
     ${courtTool === "import" ? `<div class="stack court-import court-tool-panel" id="court-import">
       <p class="meta">요청문을 AI에 붙이고 계정별 예약 내역 캡처를 첨부한 뒤, 답으로 받은 표를 아래에 붙여넣으세요.</p>
       <button type="button" class="secondary" data-click="court-copy-prompt">AI 요청문 복사</button>
-      <label class="field">AI가 정리한 표<textarea name="court-text" id="court-import-text" rows="8" placeholder="계정 / 예약번호 / 이용일 / 시작 / 끝 / 코트 / 금액 / 상태 / 신청일">${escapeHtml(courtImport?.text ?? "")}</textarea></label>
+      <label class="field">AI가 정리한 표<textarea name="court-text" id="court-import-text" rows="8" placeholder="예약자 / 계정 / 예약번호 / 이용일 / 시작 / 끝 / 코트 / 금액 / 상태 / 신청일">${escapeHtml(courtImport?.text ?? "")}</textarea></label>
       <button type="button" data-click="court-preview">미리보기</button>${courtImportPreview()}</div>` : ""}
-    ${bookings.length ? `<ul class="list court-list">${bookings.map(courtRow).join("")}</ul>` : '<p class="meta">이 달 예약이 없습니다.</p>'}
+    ${courtBoardView(month)}
+    ${legend}
+    ${courtDetailPanel(month)}
     ${courtAccountsPanel()}</section>`;
 }
 
@@ -3040,6 +3123,23 @@ root.addEventListener("change", event => {
   if (event.target.matches?.("[data-court-reimburse]")) { courtImport = { ...courtImport, reimburseNew: event.target.checked }; return; }
   const form = event.target.closest?.(".court-form");
   if (!form) return;
+  if (event.target.name === "account_id") {
+    // 클럽 비용 아님 계정이면 예약번호·금액·신청일·지급일·상태·취소 칸을 숨기고 끈다. 코트는 5번, 시간은 그 달 평소 시간으로 채운다.
+    const free = event.target.selectedOptions[0]?.dataset.free === "1";
+    for (const part of form.querySelectorAll("[data-money]")) {
+      part.hidden = free;
+      for (const input of part.querySelectorAll("input, select")) input.disabled = free;
+    }
+    const { court, starts_at, ends_at, status } = form.elements;
+    if (free) {
+      if (!court.value) court.value = EXTRA_COURT;
+      const { usualStart, usualEnd } = event.target.dataset;
+      if (usualStart && usualEnd) { starts_at.value = usualStart; ends_at.value = usualEnd; }
+      status.value = "paid";
+    }
+    form.querySelector(".court-cancel").hidden = free || status.value !== "canceled";
+    return;
+  }
   const { status, canceled_on, cancel_reason, refund_amount, amount, play_date, applied_on } = form.elements;
   if (event.target === status) {
     form.querySelector(".court-cancel").hidden = status.value !== "canceled";
@@ -3212,6 +3312,7 @@ root.addEventListener("submit", event => {
       if (!(start < end)) throw new Error("끝 시각이 시작보다 늦어야 합니다.");
       const court = Number(text("court"));
       if (!Number.isInteger(court) || court < 1 || court > 20) throw new Error("코트는 1번에서 20번 사이로 입력하세요.");
+      // 클럽 비용 아님 계정은 금액·예약번호·신청일·지급일·상태 칸이 꺼져 있어 빈 값으로 들어온다(금액 0, 나머지 비움, 결제완료).
       const amount = Number(text("amount"));
       if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) throw new Error("금액을 확인하세요.");
       const bookingNo = text("booking_no") || null;
@@ -3234,6 +3335,16 @@ root.addEventListener("submit", event => {
         await post("court_bookings", body);
         courtTool = null;
       }
+      courtDetail = null;
+    }
+    if (action === "court-note") {
+      const month = event.target.dataset.month;
+      const note = text("note");
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("월을 확인할 수 없습니다. 새로고침하고 다시 시도하세요.");
+      if (note.length > 200) throw new Error("메모는 200자까지 입력할 수 있습니다.");
+      if (!note) await rest("court_month_notes", "?month=eq." + month + "-01", { method: "DELETE" });
+      else await rest("court_month_notes", "?on_conflict=month", { method: "POST", prefer: "resolution=merge-duplicates,return=representation", body: { month: month + "-01", note } });
+      courtNoteEdit = false;
     }
     if (action === "court-account" || action === "court-account-edit") {
       const label = text("label");
@@ -3243,8 +3354,9 @@ root.addEventListener("submit", event => {
       if (holder.length > 30) throw new Error("예약자 이름은 30자까지 입력할 수 있습니다.");
       const holderKey = holder.replace(/\s+/g, "");
       if (holderKey && ledger.courtAccounts.some(item => !item.archived && item.id !== id && (item.holder_name ?? "").replace(/\s+/g, "") === holderKey)) throw new Error("같은 예약자 이름이 다른 계정에 있습니다.");
-      if (action === "court-account") await post("court_accounts", { label, holder_name: holder, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
-      else await update("court_accounts", id, { label, holder_name: holder }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
+      const clubExpense = !form.has("not_club_expense");
+      if (action === "court-account") await post("court_accounts", { label, holder_name: holder, club_expense: clubExpense, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
+      else await update("court_accounts", id, { label, holder_name: holder, club_expense: clubExpense }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
     }
     if (action === "player-note") {
       await update("players", id, { note: text("note") });
@@ -3309,7 +3421,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "court-booking" ? "예약을 추가했습니다." : action === "court-booking-edit" ? "예약을 수정했습니다." : action === "court-account" ? "계정을 추가했습니다." : action === "court-account-edit" ? "클럽 명칭을 바꿨습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "court-booking" ? "예약을 추가했습니다." : action === "court-booking-edit" ? "예약을 수정했습니다." : action === "court-account" ? "계정을 추가했습니다." : action === "court-account-edit" ? "계정을 저장했습니다." : action === "court-note" ? "메모를 저장했습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
 });
 
 function goAdminMenu(key) {
@@ -3561,10 +3673,56 @@ root.addEventListener("click", event => {
     return;
   }
 
+  // 판 칸·할 일 → 판 아래 패널. 다시 그린 뒤에도 판의 가로 스크롤과 누른 버튼의 초점을 유지한다.
+  if (["court-cell", "court-empty", "court-todo-open", "court-add-here", "court-detail-close"].includes(click)) {
+    const same = detail => courtDetail && Object.keys(detail).every(key => courtDetail[key] === detail[key]);
+    const { date, court } = button.dataset;
+    const next = click === "court-cell" ? { type: "booking", id }
+      : click === "court-todo-open" ? { type: "booking", id }
+      : click === "court-empty" ? { type: "empty", date, court: Number(court) }
+      : click === "court-add-here" ? { type: "add", date, court: Number(court) } : null;
+    const toggles = click === "court-cell" || click === "court-empty";
+    const left = root.querySelector(".cb-scroll")?.scrollLeft ?? 0;
+    const trigger = courtDetail && click === "court-detail-close" ? root.querySelector('[aria-expanded="true"][aria-controls="court-detail"]') : null;
+    courtDetail = next && !(toggles && same(next)) ? next : null;
+    if (courtDetail?.type === "add" && courtTool === "add") courtTool = null;
+    render();
+    const scroller = root.querySelector(".cb-scroll");
+    if (scroller) scroller.scrollLeft = left;
+    const focusTarget = click === "court-detail-close" ? (trigger && root.querySelector(`[data-click="${trigger.dataset.click}"]${trigger.dataset.id ? `[data-id="${trigger.dataset.id}"]` : `[data-date="${trigger.dataset.date}"][data-court="${trigger.dataset.court}"]`}`))
+      : click === "court-add-here" ? root.querySelector("#court-add-cell select")
+      : root.querySelector(`[data-click="${click}"]${id ? `[data-id="${id}"]` : `[data-date="${date}"][data-court="${court}"]`}`);
+    focusTarget?.focus({ preventScroll: true });
+    if (courtDetail) root.querySelector("#court-detail")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+
+  if (click === "court-free") {
+    const account = courtFreeAccount();
+    if (!admin || !account) return;
+    run(button, async () => {
+      const usual = usualTime(courtMonthBookings(button.dataset.date.slice(0, 7)));
+      await rest("court_bookings", "", { method: "POST", prefer: "return=representation",
+        body: freeBookingPayload({ account_id: account.id, play_date: button.dataset.date, court: Number(button.dataset.court), usual }) });
+      courtDetail = null;
+      await load();
+    }, `${shortDay(button.dataset.date)} ${button.dataset.court}번 코트를 ${account.label} 칸으로 표시했습니다.`);
+    return;
+  }
+
+  if (click === "court-note-edit") {
+    courtNoteEdit = button.dataset.edit === "1";
+    render();
+    root.querySelector(courtNoteEdit ? ".cb-note-form textarea" : '[data-click="court-note-edit"]')?.focus();
+    return;
+  }
+
   if (click === "court-month") {
     const [year, month] = courtMonth.split("-").map(Number);
     const next = new Date(Date.UTC(year, month - 1 + Number(button.dataset.delta), 1)).toISOString().slice(0, 7);
     courtMonth = next;
+    courtDetail = null;
+    courtNoteEdit = false;
     render();
     root.querySelector(`[data-click="court-month"][data-delta="${button.dataset.delta}"]`)?.focus();
     return;
@@ -3572,6 +3730,7 @@ root.addEventListener("click", event => {
 
   if (click === "court-tool") {
     courtTool = courtTool === button.dataset.tool ? null : button.dataset.tool;
+    if (courtTool === "add" && courtDetail?.type === "add") courtDetail = null;
     render();
     root.querySelector(`[data-click="court-tool"][data-tool="${button.dataset.tool}"]`)?.focus();
     return;
@@ -3603,7 +3762,7 @@ root.addEventListener("click", event => {
     const preview = courtImport?.preview;
     if (!admin || !preview) return;
     run(button, async () => {
-      const { inserts, updates } = importPayload(preview.diff, { today: today(), reimburseNew: courtImport.reimburseNew });
+      const { inserts, updates } = importPayload(preview.diff, { today: today(), reimburseNew: courtImport.reimburseNew, accounts: ledger.courtAccounts });
       const keys = [...new Set(inserts.flatMap(Object.keys))];
       try {
         if (inserts.length) await rest("court_bookings", "", { method: "POST", body: inserts.map(row => Object.fromEntries(keys.map(key => [key, row[key] ?? null]))), prefer: "return=minimal" });
@@ -3637,6 +3796,7 @@ root.addEventListener("click", event => {
     if (!admin || !booking || !window.confirm(`${booking.play_date} ${courtTime(booking)} ${booking.court}번 코트 예약 기록을 삭제할까요? 잘못 넣은 기록을 지울 때만 쓰세요.`)) return;
     run(button, async () => {
       await remove("court_bookings", id, unchangedResult(booking));
+      courtDetail = null;
       await load();
     }, "예약 기록을 삭제했습니다.");
     return;
