@@ -1,4 +1,4 @@
-// 코트 예약 계산: DOM·네트워크 없는 순수 모듈. 명세 docs/dues-courts-spec.md 6장.
+// 코트 예약 계산: DOM·네트워크 없는 순수 모듈. 명세 docs/dues-courts-spec.md.
 // 날짜는 "YYYY-MM-DD" 문자열, 시각은 "HH:00".
 export const BOOKING_HEADER = ["계정", "예약번호", "이용일", "시작", "끝", "코트", "금액", "상태", "신청일"];
 
