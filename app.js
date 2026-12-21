@@ -866,7 +866,7 @@ function courtAccountsPanel() {
     const id = escapeHtml(account.id);
     return `<li class="court-account"><form class="court-account-form" data-action="court-account-edit" data-id="${id}">
         <label class="field">클럽 명칭${account.archived ? " (보관)" : ""}<input name="label" maxlength="40" value="${escapeHtml(account.label)}" required></label>
-        <label class="field">예약자 이름<input name="holder_name" maxlength="40" value="${escapeHtml(account.holder_name ?? "")}" autocomplete="off"></label>
+        <label class="field">예약자 이름<input name="holder_name" maxlength="30" value="${escapeHtml(account.holder_name ?? "")}" autocomplete="off"></label>
         <button>저장</button>
         <button type="button" class="secondary" data-click="court-account-archive" data-id="${id}">${account.archived ? "복구" : "보관"}</button></form></li>`;
   }).join("");
@@ -874,7 +874,7 @@ function courtAccountsPanel() {
     <ul class="list">${rows}</ul>
     <form class="court-account-form court-account-add" data-action="court-account">
       <label class="field">새 클럽 명칭<input name="label" maxlength="40" required></label>
-      <label class="field">예약자 이름<input name="holder_name" maxlength="40" autocomplete="off"></label><button>추가</button></form>
+      <label class="field">예약자 이름<input name="holder_name" maxlength="30" autocomplete="off"></label><button>추가</button></form>
     <p class="meta">클럽 명칭은 예약 사이트에 등록한 이름을 그대로 씁니다. 예약자 이름은 예약 화면에 보이는 본명이며 운영진만 보고, AI 붙여넣기에서 계정을 맞출 때만 씁니다.</p></details>`;
 }
 
@@ -3240,11 +3240,11 @@ root.addEventListener("submit", event => {
       if (!label || label.length > 40) throw new Error("클럽 명칭은 1자에서 40자 사이로 입력하세요.");
       if (ledger.courtAccounts.some(item => item.label.trim() === label && item.id !== id)) throw new Error("같은 클럽 명칭이 이미 있습니다.");
       const holder = text("holder_name");
-      if (holder.length > 40) throw new Error("예약자 이름은 40자까지 입력할 수 있습니다.");
+      if (holder.length > 30) throw new Error("예약자 이름은 30자까지 입력할 수 있습니다.");
       const holderKey = holder.replace(/\s+/g, "");
       if (holderKey && ledger.courtAccounts.some(item => !item.archived && item.id !== id && (item.holder_name ?? "").replace(/\s+/g, "") === holderKey)) throw new Error("같은 예약자 이름이 다른 계정에 있습니다.");
-      if (action === "court-account") await post("court_accounts", { label, holder_name: holder || null, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
-      else await update("court_accounts", id, { label, holder_name: holder || null }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
+      if (action === "court-account") await post("court_accounts", { label, holder_name: holder, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
+      else await update("court_accounts", id, { label, holder_name: holder }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
     }
     if (action === "player-note") {
       await update("players", id, { note: text("note") });
