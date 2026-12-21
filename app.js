@@ -1,4 +1,4 @@
-import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v13";
+import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v13";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=5";
@@ -135,6 +135,18 @@ function ratingDetails() {
   return ratingCache.details;
 }
 const calculateRatings = () => ratingDetails().ratings;
+// 래더 조건(rating.js)을 화면에서도 같은 계산으로 쓴다. 데이터가 바뀔 때만 다시 만든다.
+let modeCache = null;
+function matchMode(match) {
+  if (modeCache?.source !== data) modeCache = { source: data, of: modeResolver(data) };
+  return modeCache.of(match);
+}
+const eligibility = meeting => ladderEligibility(meeting, data.players);
+const ladderNotice = meeting => { const { ok, reason } = eligibility(meeting); return ok ? "" : `<p class="meta ladder-notice" role="note">${escapeHtml(reason)}</p>`; };
+// 래더 조건이 안 되는 모임은 모드를 일반 하나로 고정한다(<select>는 비활성화하면 값이 안 넘어가므로 선택지를 줄인다).
+const modeOptions = (meeting, current) => eligibility(meeting).ok
+  ? `<option value="ladder">래더</option><option value="casual"${current === "casual" ? " selected" : ""}>일반</option>`
+  : '<option value="casual" selected>일반</option>';
 const matchChange = (match, id) => isScored(match) ? ratingDetails().changes.get(match.id)?.[id] ?? null : null;
 const reasonHtml = reason => reason.split(" · ").map(escapeHtml).join("<br>");
 function signed(value) {
@@ -1018,7 +1030,7 @@ function meetingSelector() {
 }
 
 function matchOdds(match) {
-  if (match.mode !== "ladder" || match.canceled) return "";
+  if (matchMode(match) !== "ladder" || match.canceled) return "";
   const { expectedA, ratingA, ratingB, stakeA, stakeB } = matchStakes(ratingDetails(), match, data.players);
   const percent = Math.round(expectedA * 100);
   const points = value => Math.round(value).toLocaleString("ko-KR");
@@ -1047,7 +1059,7 @@ function matchCard(match, meeting, editable) {
   const isCorrectionTarget = editable && match.id === correctionMatchId;
   const card = `<article id="match-${escapeHtml(match.id)}" class="match court-tone-${courtNumber ?? courtIndex + 1}${editable ? "" : " public-match"}${isCorrectionTarget ? " correction-target" : ""}" tabindex="-1">`;
   const heading = `<span class="row"><strong class="court-label">${escapeHtml(match.court)}</strong>
-    <span class="meta">${[match.mode === "ladder" ? "래더" : "일반", status].filter(Boolean).join(" · ")}</span></span>`;
+    <span class="meta">${[matchMode(match) === "ladder" ? "래더" : "일반", status].filter(Boolean).join(" · ")}</span></span>`;
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
     return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
@@ -1164,6 +1176,7 @@ function matchList(meeting, editable) {
   const current = currentRound(meeting, matches);
   return `<section class="panel" id="match-list"><div class="toolbar"><h2>코트별 대진</h2>
       ${editable && cancelTargets(meeting).length ? `<button type="button" class="secondary cancel-matches" data-click="cancel-all" data-id="${meeting.id}">대진 전체 취소</button>` : ""}</div>
+    ${ladderNotice(meeting)}
     ${editable && matches.length ? matchCountSummary(meeting, matches, { id: "saved-match-counts" }) : ""}
     ${rounds.size ? `<div class="round-filters" role="group" aria-label="대진 순서">
       ${[null, ...rounds.keys()].map(round => `<button type="button" class="secondary" data-match-round="${round ?? ""}"
@@ -1513,7 +1526,7 @@ function showPlayerProfile() {
         <div class="history-result profile-result">${historyResult(row)}</div>
         ${changeLine(row)}
         <div class="meta profile-match-meta">
-          <span class="profile-match-date">${row.match.mode === "ladder" ? "래더" : "일반"} · ${escapeHtml(row.meeting.meeting_date)}</span>
+          <span class="profile-match-date">${matchMode(row.match) === "ladder" ? "래더" : "일반"} · ${escapeHtml(row.meeting.meeting_date)}</span>
           <span class="profile-match-partner">· 페어 ${playerName(row.partner)}</span>
         </div>
         ${row.side ? `<span class="profile-match-position side-tag side-${row.side}">${returnSides[row.side]}</span>` : ""}</li>`).join("")}</ul>`
@@ -1718,7 +1731,7 @@ function adminHistoryRow(row) {
     </div><div class="history-result">${historyResult(row)}${matchChange(match, profilePlayer) ? deltaChip(matchChange(match, profilePlayer).delta) : ""}</div></div>
     ${matchChange(match, profilePlayer) ? `<p class="rating-reason">${reasonHtml(matchChange(match, profilePlayer).reason)}</p>` : ""}
     <div class="meta history-game-meta">
-      <span>${[escapeHtml(meeting.meeting_date), `${match.round}순서`, escapeHtml(match.court), match.mode === "ladder" ? "래더" : "일반", ...historyNotes.text].join(" · ")}</span>
+      <span>${[escapeHtml(meeting.meeting_date), `${match.round}순서`, escapeHtml(match.court), matchMode(match) === "ladder" ? "래더" : "일반", ...historyNotes.text].join(" · ")}</span>
       ${historyNotes.badge ? `<span class="badge">${historyNotes.badge}</span>` : ""}
       <button type="button" class="secondary history-edit" data-profile-jump="${escapeHtml(match.id)}">경기 정정</button>
     </div></li>`;
@@ -2243,6 +2256,7 @@ function rosterPanel(meeting) {
     <input type="checkbox" name="player" value="${escapeHtml(p.id)}" ${meeting.roster.includes(p.id) ? "checked" : ""} ${meeting.closed ? "disabled" : ""}>
     ${escapeHtml(p.nickname)}${p.archived ? " · 보관" : ""}</label>`;
   return `<section class="panel"><h2>참가 명단 ${meeting.roster.length}명</h2>
+    ${ladderNotice(meeting)}
     <form class="stack" data-action="roster" data-id="${meeting.id}">
       <div><strong>클럽원</strong>
         <div class="chips">${members.map(playerCheckbox).join("") || '<span class="muted">등록된 클럽원이 없습니다.</span>'}</div></div>
@@ -2287,7 +2301,7 @@ function matchForm(meeting, match) {
   return `<form data-action="${match ? "edit-match" : "match"}" class="stack" data-id="${match?.id ?? meeting.id}">
     <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts, match?.court)}</select></label>
     <label class="field">순서<input name="round" type="number" min="1" max="99" value="${round}" required></label>
-    <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${match?.mode === "casual" ? " selected" : ""}>일반</option></select></label></div>
+    <label class="field">모드<select name="mode">${modeOptions(meeting, match?.mode)}</select></label></div>
     ${["a", "b"].map(team => `<fieldset class="match-form-team">
       <legend>${team.toUpperCase()}팀</legend>
       <div class="match-form-positions">${matchPositions.filter(([key]) => key.startsWith(team)).map(([key, label]) =>
@@ -2308,7 +2322,7 @@ function automaticSchedulePanel(meeting) {
     ${maxRounds > 0 ? `<form class="stack" data-action="draft-schedule" data-id="${meeting.id}">
       <div class="grid">
         <label class="field">추가할 순서 수<input name="rounds" type="number" min="1" max="${maxRounds}" value="${Math.min(draft?.rounds ?? 4, maxRounds)}" required></label>
-        <label class="field">모드<select name="mode"><option value="ladder">래더</option><option value="casual"${draft?.mode === "casual" ? " selected" : ""}>일반</option></select></label>
+        <label class="field">모드<select name="mode">${modeOptions(meeting, draft?.mode)}</select></label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
       <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 예상 승률을 되도록 ${closeRange()} 안으로 맞춰요. 골고루 섞기는 승률 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
@@ -2333,7 +2347,7 @@ function automaticSchedulePanel(meeting) {
       ${draftBalance(draft.matches)}
       ${matchCountSummary(meeting, byMeeting(meeting.id), { id: "draft-match-counts", open: true, draft: draft.matches })}
       <ul class="list">${draft.matches.map(match => `<li>
-        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="meta">${match.mode === "ladder" ? "래더" : "일반"}</span>
+        <strong>${match.round}순서 · ${escapeHtml(match.court)}</strong> <span class="meta">${matchMode(match) === "ladder" ? "래더" : "일반"}</span>
         <div class="match-line">${["a", "b"].map(team => `<span>${[match[team + "1"], match[team + "2"]].map(id => {
           const side = returnSide(match, team, id);
           return `${matchPlayerName(id)}${side ? ` <small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}`;
@@ -2351,7 +2365,7 @@ const closeRange = () => `${Math.round(50 - closeMatchLimit * 100)}:${Math.round
 
 // 초안 전체가 얼마나 접전인지 한 줄로: 예상 승률이 기준 안에 드는 래더 경기 수와 가장 기운 경기.
 function draftBalance(matches) {
-  const ladder = matches.filter(match => match.mode === "ladder");
+  const ladder = matches.filter(match => matchMode(match) === "ladder");
   if (!ladder.length) return "";
   const details = ratingDetails();
   const rows = ladder.map(match => ({ match, expected: teamExpected(details, [match.a1, match.a2], [match.b1, match.b2], data.players) }));
@@ -2779,7 +2793,8 @@ function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
   }
   const pair = pairConflict(ids, fixedPairs(meeting.fixed_pairs));
   if (pair) throw new Error(`고정 페어 ${pair.map(nickname).join(" · ")} 두 선수를 같은 팀에 배정하세요.`);
-  return { court, round, mode: text("mode"), ...players };
+  // 래더 조건이 안 되는 모임은 폼·AI 표가 무엇을 골랐든 일반으로 저장한다.
+  return { court, round, mode: eligibility(meeting).ok ? text("mode") : "casual", ...players };
 }
 
 function importSchedule(meeting, input) {
@@ -2825,7 +2840,7 @@ function importSchedule(meeting, input) {
 // 레이팅·주 포지션을 요청문에 넣어 랭킹 CSV를 따로 첨부하지 않아도 되게 한다.
 function schedulePrompt(meeting, rounds = 4, conditions = "") {
   const existing = byMeeting(meeting.id).sort(sortMatches).map(match =>
-    [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), match.mode === "ladder" ? "래더" : "일반"].join("\t")
+    [match.round, match.court, ...matchPositions.map(([key]) => nickname(match[key])), matchMode(match) === "ladder" ? "래더" : "일반"].join("\t")
   );
   const roster = schedulingRoster(meeting);
   const ratings = new Map(calculateRatings().map(player => [player.id, player]));
@@ -2844,9 +2859,10 @@ function schedulePrompt(meeting, rounds = 4, conditions = "") {
   const lastPairs = previous ? [...new Set(byMeeting(previous.id).flatMap(match => [[match.a1, match.a2], [match.b1, match.b2]])
     .filter(team => team.every(id => roster.includes(id))).map(team => team.map(nickname).sort().join("+")))] : [];
   const firstRound = nextRound(meeting.id);
+  const modeName = eligibility(meeting).ok ? "래더" : "일반"; // 래더 조건이 안 되는 모임
   const request = firstRound <= 99
-    ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, 래더`
-    : "1~99순서 중 아직 비어 있는 코트에 래더 경기 추가";
+    ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, ${modeName}`
+    : `1~99순서 중 아직 비어 있는 코트에 ${modeName} 경기 추가`;
   return [
     "아래 자료로 테니스 복식 대진을 짜줘.",
     `기본 요청: ${request}`,
@@ -3232,7 +3248,7 @@ root.addEventListener("submit", event => {
     if (action === "draft-schedule") {
       const meeting = data.meetings.find(item => item.id === id);
       const rounds = Number(text("rounds"));
-      const mode = text("mode");
+      const mode = eligibility(meeting).ok ? text("mode") : "casual";
       const style = text("style") === "mix" ? "mix" : "close";
       const matches = generateSchedule(meeting, rounds, mode, style);
       scheduleDraft = { meetingId: id, rounds, mode, style, matches, snapshot: scheduleSnapshot(meeting) };
