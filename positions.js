@@ -1,4 +1,4 @@
-import { modeResolver } from "./rating.js?v=rating-v13";
+import { modeResolver } from "./rating.js?v=rating-v14";
 
 export const returnSides = { ad: "애드(백)", deuce: "듀스(포)" };
 

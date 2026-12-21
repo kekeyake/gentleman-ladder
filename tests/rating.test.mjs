@@ -74,6 +74,39 @@ test("명단에 같은 선수가 두 번 있어도 한 명으로 센다", () => 
   assert.equal(ladderEligibility(m, players).ok, false);
 });
 
+const game = (id, ids, extra = {}) => ({ id, meeting_id: "x", round: 1, court: "1번", a1: ids[0], a2: ids[1], b1: ids[2], b2: ids[3], mode: "ladder", canceled: false, ...extra });
+
+test("명단엔 회원 4명이지만 경기엔 회원 6명이 나오면 래더(명단을 덜 채운 모임)", () => {
+  const players = members(6);
+  const m = meeting("2027-01-08", players.slice(0, 4), two);
+  const played = [game("a", ["m1", "m2", "m3", "m4"]), game("b", ["m5", "m6", "m1", "m2"], { round: 2 })];
+  assert.equal(ladderEligibility(m, players).ok, false);
+  assert.equal(ladderEligibility(m, players, played).ok, true);
+  assert.equal(effectiveMode(played[0], m, players, played), "ladder");
+});
+
+test("취소된 경기와 게스트, 명단과 겹치는 선수는 한 번만 센다", () => {
+  const players = [...members(6), ...guests(2)];
+  const m = meeting("2027-01-08", players.slice(0, 4), two);
+  const canceled = [game("a", ["m1", "m2", "m3", "m4"]), game("b", ["m5", "m6", "m1", "m2"], { canceled: true })];
+  assert.equal(ladderEligibility(m, players, canceled).ok, false);
+  const withGuests = [game("a", ["m1", "m2", "m3", "m4"]), game("b", ["m5", "g1", "g2", "m1"])];
+  assert.equal(ladderEligibility(m, players, withGuests).reason, "회원 5명이라 일반 경기로 기록됩니다");
+});
+
+test("modeResolver·계산·페어·이력도 경기에 나온 회원을 센다", () => {
+  const players = members(6);
+  const m = meeting("2027-01-08", players.slice(0, 4), two, "mt");
+  const matches = [
+    { ...game("k1", ["m1", "m2", "m3", "m4"]), meeting_id: "mt", score_a: 6, score_b: 2 },
+    { ...game("k2", ["m5", "m6", "m1", "m2"], { round: 2 }), meeting_id: "mt", score_a: 6, score_b: 4 }
+  ];
+  const data = { players, meetings: [m], matches };
+  assert.equal(calculateRatingDetails(data).ratings.find(r => r.id === "m1").matches, 2);
+  assert.equal(playerHistory(data, "m1", "ladder").length, 2);
+  assert.ok(pairStats(data).length > 0);
+});
+
 test("effectiveMode: 저장값이 ladder여도 조건 미달이면 casual, 일반은 항상 casual", () => {
   const players = members(5);
   const m = meeting("2027-01-08", players, two);

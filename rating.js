@@ -124,6 +124,7 @@ function reasonText({ result, expected, kind, coefficient, own, other, tiebreak,
 }
 
 // 래더 조건(2027-01-01 이후 모임): 코트 2면 이상 + 참가 명단의 회원 6명 이상. 게스트 수는 세지 않고 보관한 회원도 회원이다.
+// 회원 수는 참가 명단과 그 모임의 취소되지 않은 경기에 나온 선수를 합쳐 센다(명단을 덜 채운 모임이 일반으로 떨어지지 않게).
 // 기준일 전 모임은 조건 없이 저장된 mode를 그대로 따른다.
 export const LADDER_RULE_FROM = "2027-01-01";
 export const LADDER_MIN_COURTS = 2;
@@ -132,11 +133,15 @@ export const LADDER_MIN_MEMBERS = 6;
 // 운영 화면 선수는 kind, 공개 함수의 선수는 is_guest만 준다.
 const isMemberPlayer = player => player?.kind === "member" || player?.is_guest === false;
 
-export function ladderEligibility(meeting, players) {
+export function ladderEligibility(meeting, players, meetingMatches = []) {
   if (!meeting || String(meeting.meeting_date) < LADDER_RULE_FROM) return { ok: true, reason: "" };
   const courts = meeting.courts?.length ?? 0;
   const byId = new Map((players ?? []).map(player => [player.id, player]));
-  const memberCount = new Set((meeting.roster ?? []).filter(id => isMemberPlayer(byId.get(id)))).size;
+  const present = new Set(meeting.roster ?? []);
+  for (const match of meetingMatches) {
+    if (!match.canceled) for (const id of [match.a1, match.a2, match.b1, match.b2]) if (id) present.add(id);
+  }
+  const memberCount = [...present].filter(id => isMemberPlayer(byId.get(id))).length;
   const lacking = [];
   if (courts < LADDER_MIN_COURTS) lacking.push(`${courts}코트`);
   if (memberCount < LADDER_MIN_MEMBERS) lacking.push(`회원 ${memberCount}명`);
@@ -144,19 +149,21 @@ export function ladderEligibility(meeting, players) {
 }
 
 // 저장값이 ladder여도 조건 미달이면 casual. 모임을 못 찾으면 저장값을 따른다.
-export function effectiveMode(match, meeting, players) {
-  return match.mode === "ladder" && ladderEligibility(meeting, players).ok ? "ladder" : "casual";
+export function effectiveMode(match, meeting, players, meetingMatches = []) {
+  return match.mode === "ladder" && ladderEligibility(meeting, players, meetingMatches).ok ? "ladder" : "casual";
 }
 
 // data({ players, meetings })로 경기마다 effectiveMode를 내는 함수. 모임별 판정을 기억해 반복 계산을 피한다.
-export function modeResolver({ players, meetings }) {
+export function modeResolver({ players, meetings, matches = [] }) {
   const byId = new Map(meetings.map(meeting => [meeting.id, meeting]));
+  const byMeeting = new Map();
+  for (const match of matches) (byMeeting.get(match.meeting_id) ?? byMeeting.set(match.meeting_id, []).get(match.meeting_id)).push(match);
   const verdict = new Map();
   return match => {
     if (match.mode !== "ladder") return "casual";
     const meeting = byId.get(match.meeting_id);
     if (!meeting) return "ladder";
-    if (!verdict.has(meeting.id)) verdict.set(meeting.id, ladderEligibility(meeting, players).ok);
+    if (!verdict.has(meeting.id)) verdict.set(meeting.id, ladderEligibility(meeting, players, byMeeting.get(meeting.id) ?? []).ok);
     return verdict.get(meeting.id) ? "ladder" : "casual";
   };
 }
@@ -177,7 +184,7 @@ function orderedMatches({ meetings, matches }) {
 
 // 경기마다 바로 반영한다. 점수는 저장하지 않고 경기 기록 전체로 매번 계산한다.
 export function calculateRatingDetails({ players, meetings, matches }) {
-  const modeOf = modeResolver({ players, meetings });
+  const modeOf = modeResolver({ players, meetings, matches });
   const standings = new Map(players.map(player => [player.id, freshStanding(player)]));
   const changes = new Map();
 

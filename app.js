@@ -1,4 +1,4 @@
-import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v13";
+import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v14";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=5";
@@ -141,7 +141,7 @@ function matchMode(match) {
   if (modeCache?.source !== data) modeCache = { source: data, of: modeResolver(data) };
   return modeCache.of(match);
 }
-const eligibility = meeting => ladderEligibility(meeting, data.players);
+const eligibility = meeting => ladderEligibility(meeting, data.players, data.matches.filter(match => match.meeting_id === meeting.id));
 const ladderNotice = meeting => { const { ok, reason } = eligibility(meeting); return ok ? "" : `<p class="meta ladder-notice" role="note">${escapeHtml(reason)}</p>`; };
 // 래더 조건이 안 되는 모임은 모드를 일반 하나로 고정한다(<select>는 비활성화하면 값이 안 넘어가므로 선택지를 줄인다).
 const modeOptions = (meeting, current) => eligibility(meeting).ok
