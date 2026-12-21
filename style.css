@@ -1287,8 +1287,8 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-import textarea { width: 100%; min-height: 8em; }
 .court-preview h4 { margin: 4px 0; font-size: .9rem; }
 .court-errors { color: var(--error-ink); }
-.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
-.court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 @media (max-width: 620px) {
   .court-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -1296,6 +1296,6 @@ button.cal-cell.is-selected::after { background: #fff; }
   .court-cancel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-account-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .court-account-form .field { grid-column: 1 / -1; }
-  .court-account-add .field { grid-column: 1 / -1; }
+  .court-account-add button { grid-column: 1 / -1; }
 }
 .court-preview .chip { height: auto; min-height: 40px; padding-block: 8px; line-height: 1.35; }
