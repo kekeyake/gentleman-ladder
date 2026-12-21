@@ -1257,10 +1257,8 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 12px; border-radius: 8px; background: var(--canvas); }
 
 /* ───────── 클럽 운영: 코트 예약 ───────── */
-.court-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 0; }
-.court-summary > div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.court-summary dt { color: var(--muted); font-size: .8rem; }
-.court-summary dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cb-summary { margin: 0; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.cb-summary strong { font-weight: 700; }
 .court-tools { display: flex; gap: 8px; }
 .court-tools > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
 .court-tool-panel { margin-top: 12px; }
@@ -1274,7 +1272,6 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
 .court-form [data-money][hidden] { display: none; }
 @media (max-width: 620px) {
-  .court-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .court-form > .court-wide { grid-column: 1 / -1; }
   .court-cancel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1295,7 +1292,7 @@ button.cal-cell.is-selected::after { background: #fff; }
 .cb-todo li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 4px; }
 .cb-todo li > span { min-width: 0; overflow-wrap: anywhere; }
 .cb-quick { flex: none; min-height: 36px; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
-.cb-scroll { overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--line); border-radius: 8px; }
+.cb-scroll { container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--line); border-radius: 8px; }
 .cb-board { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .cb-board.many { min-width: calc(48px + var(--cb-cols) * 88px); }
 .cb-board th, .cb-board td { padding: 3px; vertical-align: top; border-bottom: 1px solid var(--line); }
@@ -1323,7 +1320,9 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .cb-legend li { display: flex; align-items: center; gap: 6px; font-size: .875rem; }
 .cb-swatch { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .18); }
 .cb-swatch.cb-c0 { background: #DCEFEB; } .cb-swatch.cb-c1 { background: #EBE2F5; } .cb-swatch.cb-c2 { background: #DCE9F8; } .cb-swatch.cb-c3 { background: #FCE5CF; }
-.cb-detail { padding: 12px; border-radius: 8px; background: var(--canvas); scroll-margin-block: 12px; }
+.cb-board .cb-detail-row > td { padding: 0; border-bottom: 1px solid var(--line); background: var(--canvas); }
+/* 판이 가로로 넘쳐도 패널은 보이는 폭(스크롤 영역 너비)으로 왼쪽에 붙여 둔다 */
+.cb-detail { position: sticky; left: 0; width: 100cqw; max-width: 100%; padding: 12px; background: var(--canvas); scroll-margin-block: 12px 84px; }
 .cb-detail:focus { outline: none; }
 .cb-detail .court-form { padding: 0; background: none; }
 .cb-empty-actions { display: flex; gap: 8px; }

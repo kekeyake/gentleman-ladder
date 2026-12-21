@@ -869,11 +869,15 @@ function courtBoardView(month) {
       <caption class="visually-hidden">${month.slice(0, 4)}년 ${Number(month.slice(5))}월 날짜별 코트 예약</caption>
       <thead><tr><th scope="col" class="cb-date">날짜</th>${board.courts.map(court => `<th scope="col">${court}번</th>`).join("")}</tr></thead>
       <tbody>${board.days.map(day => `<tr><th scope="row" class="cb-date"><span>${dateParts(day.date).month}/${dateParts(day.date).day}</span><small>(${dateParts(day.date).weekday})</small></th>${day.cells.map((list, index) =>
-        `<td>${list.length ? list.map(booking => courtCell(booking, board.usual, tones)).join("") : emptyCell(day.date, board.courts[index])}</td>`).join("")}</tr>`).join("")}</tbody>
+        `<td>${list.length ? list.map(booking => courtCell(booking, board.usual, tones)).join("") : emptyCell(day.date, board.courts[index])}</td>`).join("")}</tr>${
+        day.date === courtDetailDate() ? `<tr class="cb-detail-row"><td colspan="${board.courts.length + 1}">${courtDetailPanel(month)}</td></tr>` : ""}`).join("")}</tbody>
     </table></div>`;
 }
 
-// 판 아래에 여는 패널: 예약 수정 / 빈 칸(클럽 비용 아님 표시·예약 추가) / 빈 칸에서 연 예약 추가
+// 패널이 열릴 행(누른 칸의 날짜)
+const courtDetailDate = () => courtDetail?.type === "booking" ? ledger.courtBookings.find(item => item.id === courtDetail.id)?.play_date : courtDetail?.date;
+
+// 누른 행 바로 아래에 판 전체 너비로 여는 패널: 예약 수정 / 빈 칸(클럽 비용 아님 표시·예약 추가) / 빈 칸에서 연 예약 추가
 function courtDetailPanel(month) {
   if (!courtDetail) return "";
   const usual = usualTime(courtMonthBookings(month));
@@ -965,7 +969,8 @@ function courtsPanel() {
   const month = courtMonth;
   const summary = monthSummary(ledger.courtBookings, month, ledger.courtAccounts);
   const tones = accountTones(ledger.courtAccounts);
-  const figures = value => [["보낸 돈", value.sent], ["돌려받은 돈", value.returned], ["돌려받을 돈", value.toReturn], ["클럽 부담", value.clubCost]];
+  // 돌려받은 돈은 0이 아닐 때만 끼운다. 좁으면 항목 사이에서만 줄이 바뀐다.
+  const figures = value => [["보낸 돈", value.sent], ...(value.returned ? [["돌려받은 돈", value.returned]] : []), ["돌려받을 돈", value.toReturn], ["클럽 부담", value.clubCost]];
   const nav = `<div class="month-nav"><button type="button" class="secondary" data-click="court-month" data-delta="-1" aria-label="이전 달">‹</button>
       <h3 aria-live="polite">${month.slice(0, 4)}년 ${Number(month.slice(5))}월</h3>
       <button type="button" class="secondary" data-click="court-month" data-delta="1" aria-label="다음 달">›</button></div>`;
@@ -973,7 +978,7 @@ function courtsPanel() {
     `<li><span class="cb-swatch cb-${tones.get(item.account_id)}" aria-hidden="true"></span><strong>${escapeHtml(item.label)}</strong><span class="meta">${item.count}건 · ${won(item.amount)}</span></li>`).join("")}</ul>` : "";
   return `<section class="panel stack" id="courts">${nav}
     ${courtNotePanel(month)}
-    <dl class="court-summary">${figures(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${won(value)}</dd></div>`).join("")}</dl>
+    <p class="cb-summary">${figures(summary).map(([name, value]) => `<span class="nowrap">${name} <strong>${value.toLocaleString("ko-KR")}</strong></span>`).join(" · ")}</p>
     ${courtTodoList(month)}
     <div class="court-tools" role="group" aria-label="예약 등록">
       <button type="button" class="${courtTool === "add" ? "" : "secondary"}" data-click="court-tool" data-tool="add" aria-expanded="${courtTool === "add"}" aria-controls="court-add">예약 추가</button>
@@ -988,7 +993,6 @@ function courtsPanel() {
       <button type="button" data-click="court-preview">미리보기</button>${courtImportPreview()}</div>` : ""}
     ${courtBoardView(month)}
     ${legend}
-    ${courtDetailPanel(month)}
     ${courtAccountsPanel()}</section>`;
 }
 
@@ -3693,7 +3697,12 @@ root.addEventListener("click", event => {
       : click === "court-add-here" ? root.querySelector("#court-add-cell select")
       : root.querySelector(`[data-click="${click}"]${id ? `[data-id="${id}"]` : `[data-date="${date}"][data-court="${court}"]`}`);
     focusTarget?.focus({ preventScroll: true });
-    if (courtDetail) root.querySelector("#court-detail")?.scrollIntoView({ block: "nearest" });
+    const panel = courtDetail && root.querySelector("#court-detail");
+    if (panel) {
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      // 화면보다 큰 폼은 위쪽에 맞추고, 작은 메뉴는 보일 만큼만 움직인다.
+      panel.scrollIntoView({ block: panel.getBoundingClientRect().height > window.innerHeight * 0.85 ? "start" : "nearest", behavior: reduced ? "instant" : "smooth" });
+    }
     return;
   }
 
