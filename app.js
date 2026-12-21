@@ -374,18 +374,37 @@ function storeSession(next, remember = rememberLogin) {
   }
 }
 
-async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
-  if (auth && session?.expires_at && session.expires_at - Date.now() / 1000 < 60) {
+// 토큰 갱신은 한 번에 하나만 한다. 동시에 들어온 요청은 같은 갱신을 기다린다(리프레시 토큰은 한 번 쓰면 바뀌므로
+// 두 번 쓰면 뒤의 요청이 "이미 사용된 토큰"으로 실패해 로그인이 풀릴 수 있다).
+let refreshing = null;
+
+function refreshSession() {
+  refreshing ??= (async () => {
+    let response;
     try {
-      const refreshed = await api("/auth/v1/token?grant_type=refresh_token", {
-        method: "POST", auth: false, body: { refresh_token: session.refresh_token }
+      response = await fetch(project + "/auth/v1/token?grant_type=refresh_token", {
+        method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: session.refresh_token })
       });
-      storeSession(refreshed);
     } catch {
+      // 네트워크 오류: 세션은 그대로 두고 다시 시도하게 한다.
+      throw new Error("연결을 확인하고 다시 시도하세요.");
+    }
+    const result = await response.json().catch(() => null);
+    if (response.ok) { storeSession(result); return; }
+    // 토큰이 무효라고 Supabase가 답할 때(400·401: invalid_grant, 이미 사용된 토큰 등)만 로그아웃한다.
+    if (response.status === 400 || response.status === 401) {
       storeSession(null);
       throw new Error("관리자 로그인이 만료되었습니다. 새로고침 후 다시 로그인하세요.");
     }
-  }
+    // 서버 오류·제한(5xx, 429 등)은 일시적일 수 있으므로 세션을 유지한다.
+    throw new Error("연결을 확인하고 다시 시도하세요.");
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
+  if (auth && session?.expires_at && session.expires_at - Date.now() / 1000 < 60) await refreshSession();
   const headers = { apikey: key, "Content-Type": "application/json" };
   if (auth && session) headers.Authorization = "Bearer " + session.access_token;
   if (prefer) headers.Prefer = prefer;
