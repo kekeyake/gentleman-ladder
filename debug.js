@@ -7,7 +7,7 @@ const logKey = "gentleman-ladder-debug-log", maxLines = 100;
 const lines = [];
 let warned = false, saveTimer = null;
 let panel, body, toggle, last = { down: null, up: null };
-try { const saved = JSON.parse(localStorage.getItem(logKey)); if (saved) { lines.push(...saved.lines.slice(-maxLines)); warned = Boolean(saved.warned); } } catch {}
+try { const saved = JSON.parse(localStorage.getItem(logKey)); if (saved) { lines.push(...saved.lines.slice(-maxLines)); warned = saved.warned === true ? "red" : (saved.warned || false); } } catch {}
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(logKey, JSON.stringify({ lines, warned })); } catch {} }, 200);
@@ -25,16 +25,16 @@ function describe(node) {
 
 function paint() {
   if (!toggle) return;
-  toggle.style.background = warned ? "#c0392b" : "rgba(0,0,0,.55)";
+  toggle.style.background = warned === "red" ? "#c0392b" : warned ? "#e67e22" : "rgba(0,0,0,.55)";
   toggle.setAttribute("aria-label", warned ? "진단 기록(경고 있음)" : "진단 기록");
   if (body && !panel.hidden) { body.textContent = lines.slice(-30).join("\n"); panel.scrollTop = panel.scrollHeight; }
 }
 
 function write(text, warn = false) {
-  const line = `${t()} ${warn ? "⚠ " : ""}${text}`;
+  const line = `${t()} ${warn === "orange" ? "△ " : warn ? "⚠ " : ""}${text}`;
   lines.push(line);
   while (lines.length > maxLines) lines.shift();
-  if (warn) { warned = true; console.warn("[debug]", line); } else console.log("[debug]", line);
+  if (warn) { if (warn !== "orange" || warned !== "red") warned = warn === "orange" ? "orange" : "red"; console.warn("[debug]", line); } else console.log("[debug]", line);
   paint();
   save();
 }
@@ -140,6 +140,14 @@ export function startDebug(queue = []) {
     return best ? `가까운 컨트롤 ${describe(best.el)} ${best.d === 0 ? "안" : `${Math.round(best.d)}px 밖`}` : "가까운 컨트롤 없음";
   };
 
+  // 탭이 스크롤 직후(300ms 안)에 들어왔는지: 아이폰은 스크롤·튕김이 끝나기 전의 탭을 click으로 보내지 않는 경우가 있다.
+  const scrollNote = () => {
+    const ms = lastScroll ? Math.round(performance.now() - lastScroll.t) : null;
+    return `${ms !== null && ms <= 300 ? "★스크롤 중 탭 " : ""}직전 scroll ${ms === null ? "없음" : `${ms}ms 전`} scrollY=${Math.round(scrollY)}`;
+  };
+  // 눌러서 동작하는 요소 위인지(빈 곳인 main·section 등은 click이 없어도 정상).
+  const clickable = el => Boolean(el instanceof Element && el.closest("button, a[href], summary, input, select, textarea, label, [role=button], [data-click]"));
+
   // touch 이벤트: 모두 passive(스크롤·탭 동작에 영향 없음). pointercancel이 브라우저의 터치 취소(스크롤 시작 등)인지 가르는 용도.
   let touch = null;
   const point = e => { const c = e.changedTouches?.[0] ?? e.touches?.[0]; return c ? `(${Math.round(c.clientX)},${Math.round(c.clientY)})` : "(좌표 없음)"; };
@@ -147,7 +155,7 @@ export function startDebug(queue = []) {
     if (inPanel(e)) return;
     const c = e.touches[0];
     touch = { t: performance.now(), x: c.clientX, y: c.clientY, moved: false };
-    write(`touchstart ${point(e)} ${e.touches.length}손가락 ${describe(e.target)} cancelable=${e.cancelable} ${nearest(c.clientX, c.clientY)} ${timing()}`);
+    write(`touchstart ${point(e)} ${e.touches.length}손가락 ${describe(e.target)} cancelable=${e.cancelable} ${nearest(c.clientX, c.clientY)} ${scrollNote()} ${timing()}`);
   }, { capture: true, passive: true });
   document.addEventListener("touchmove", e => {
     if (!touch || touch.moved || inPanel(e)) return;
@@ -177,12 +185,20 @@ export function startDebug(queue = []) {
     const scrolled = name !== "pointerdown" && moved > scrollSlop;
     if (scrolled) last.scroll = true;
     const same = !scrolled && last.down && target !== last.down ? ` ≠down(${last.down.isConnected ? "연결" : "분리됨"})` : "";
-    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${scrolled ? ` 스크롤(이동 ${moved}px)` : ""}${same}${event.defaultPrevented ? " 취소됨" : ""}${name === "pointerdown" ? ` ${nearest(event.clientX, event.clientY)} ${timing()}` : ""}`, !target.isConnected && !scrolled || Boolean(same));
-    if (name === "pointerup" && !scrolled) {
-      const n = last.n, downTarget = last.down;
-      setTimeout(() => {
+    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${scrolled ? ` 스크롤(이동 ${moved}px)` : ""}${same}${event.defaultPrevented ? " 취소됨" : ""}${name === "pointerdown" ? ` ${nearest(event.clientX, event.clientY)} ${clickable(target) ? "" : "[빈 곳] "}${scrollNote()} ${timing()}` : ""}`, !target.isConnected && !scrolled || Boolean(same));
+    if (name === "pointerup") last.upT = performance.now();
+    if (name === "pointerup") {
+      const n = last.n, downTarget = last.down, onControl = clickable(downTarget);
+      if (scrolled) {
+        // 10~20px 움직였는데 누를 수 있는 요소 위였고 click이 없으면 탭 의도였을 수 있다(스크롤로 처리됨). 20px 넘게는 확실한 스크롤.
+        if (moved <= 20 && onControl) setTimeout(() => {
+          if (last.n === n && !last.clicked && !event.defaultPrevented) write(`#${n} 탭 의도 가능(스크롤 처리됨): ${moved}px 움직였고 ${describe(downTarget)} 위에서 click 없음 ${scrollNote()} ${timing()}`, "orange");
+        }, 500);
+      } else if (!onControl) {
+        write(`#${n} 빈 곳 탭(${describe(downTarget)}): click이 없어도 정상`);
+      } else setTimeout(() => {
         if (last.n === n && !last.clicked && !last.scroll && !last.cancel && !event.defaultPrevented) {
-          write(`#${n} pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)}) ${timing()}`, true);
+          write(`#${n} pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)}) ${scrollNote()} ${timing()}`, true);
         }
       }, 500);
     }
@@ -191,7 +207,8 @@ export function startDebug(queue = []) {
   document.addEventListener("click", event => {
     if (inPanel(event)) return;
     last.clicked = true;
-    write(`#${last.n ?? "?"} click ${describe(event.target)} 연결=${event.target.isConnected}`);
+    const delay = last.upT ? Math.round(performance.now() - last.upT) : null;
+    write(`#${last.n ?? "?"} click ${describe(event.target)} 연결=${event.target.isConnected}${delay !== null && delay > 250 ? ` ⏱pointerup→click 지연 ${delay}ms` : ""}`);
   }, true);
   document.addEventListener("focusin", event => { if (!inPanel(event)) write(`focus ${describe(event.target)}`); }, true);
   return (...args) => write(args.join(" "));
