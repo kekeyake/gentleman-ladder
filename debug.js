@@ -1,8 +1,17 @@
-// 임시 진단 모드(?debug=1일 때만 app.js가 불러온다). 모바일에서 "버튼을 눌러도 동작하지 않는" 현상의 원인을 찾기 위한 기록용이다.
-// 앱 동작을 바꾸지 않는다: 이벤트는 캡처 단계에서 읽기만 하고, 패널은 pointer-events: none(복사 버튼 제외)이다.
-// 원인이 나오면 이 파일과 app.js의 debugLog 호출을 지운다.
+// 임시 진단 모드(?debug=1로 한 번 열면 그 기기에 켜 두고, ?debug=0으로 끈다. app.js가 불러온다).
+// 모바일에서 "버튼을 눌러도 동작하지 않는" 현상의 원인을 찾기 위한 기록용이다.
+// 앱 동작을 바꾸지 않는다: 이벤트는 캡처 단계에서 읽기만 한다. 평소에는 화면 오른쪽 아래의 작은 버튼 하나만 보이고,
+// "click 없음" 등 경고가 생기면 그 버튼이 빨개진다(지우기 전까지 유지). 기록은 최근 100줄을 localStorage에 남긴다.
+// 2026-12-28까지 재현이 없으면 이 파일과 app.js의 debugLog 호출을 지운다.
+const logKey = "gentleman-ladder-debug-log", maxLines = 100;
 const lines = [];
-let panel, body, last = { down: null, up: null };
+let warned = false, saveTimer = null;
+let panel, body, toggle, last = { down: null, up: null };
+try { const saved = JSON.parse(localStorage.getItem(logKey)); if (saved) { lines.push(...saved.lines.slice(-maxLines)); warned = Boolean(saved.warned); } } catch {}
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try { localStorage.setItem(logKey, JSON.stringify({ lines, warned })); } catch {} }, 200);
+}
 let tapCount = 0;
 const t = () => (performance.now() / 1000).toFixed(2);
 
@@ -14,34 +23,50 @@ function describe(node) {
   return `${node.tagName.toLowerCase()}${node.id ? "#" + node.id : ""}${node.classList.length ? "." + [...node.classList].slice(0, 2).join(".") : ""}${data ? "[" + data + "]" : ""}${text ? ` "${text}"` : ""}`;
 }
 
-function write(text, warn = false) {
-  const line = `${t()} ${text}`;
-  lines.push(line);
-  if (lines.length > 80) lines.shift();
-  if (!body) return;
-  body.textContent = lines.slice(-16).join("\n");
-  body.dataset.warn = warn ? "1" : "";
-  if (warn) console.warn("[debug]", line); else console.log("[debug]", line);
+function paint() {
+  if (!toggle) return;
+  toggle.style.background = warned ? "#c0392b" : "rgba(0,0,0,.55)";
+  toggle.setAttribute("aria-label", warned ? "진단 기록(경고 있음)" : "진단 기록");
+  if (body && !panel.hidden) { body.textContent = lines.slice(-30).join("\n"); panel.scrollTop = panel.scrollHeight; }
 }
 
-const inPanel = event => panel?.contains(event.target);
+function write(text, warn = false) {
+  const line = `${t()} ${warn ? "⚠ " : ""}${text}`;
+  lines.push(line);
+  while (lines.length > maxLines) lines.shift();
+  if (warn) { warned = true; console.warn("[debug]", line); } else console.log("[debug]", line);
+  paint();
+  save();
+}
+
+const inPanel = event => window.__debugBox?.contains(event.target);
 
 export function startDebug(queue = []) {
+  const box = document.createElement("div");
+  box.id = "debug-panel";
+  box.style.cssText = "position:fixed;right:6px;bottom:6px;z-index:2147483647;font:10px/1.35 ui-monospace,Menlo,monospace;display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:calc(100vw - 12px)";
   panel = document.createElement("div");
-  panel.id = "debug-panel";
-  panel.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;font:10px/1.35 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.82);padding:4px 6px 4px 6px;max-height:34vh;overflow:hidden;white-space:pre-wrap;word-break:break-all";
+  panel.hidden = true;
+  panel.style.cssText = "background:rgba(0,0,0,.85);color:#fff;padding:4px 6px;border-radius:6px;width:calc(100vw - 12px);max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-all";
+  const tools = document.createElement("div");
+  tools.style.cssText = "display:flex;gap:6px;margin-bottom:4px";
+  const mk = (label, onClick) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.style.cssText = "font:12px sans-serif;padding:4px 10px;min-height:28px"; b.addEventListener("click", onClick); return b; };
+  const copy = mk("복사", async () => { try { await navigator.clipboard.writeText(lines.join("\n")); copy.textContent = "복사됨"; } catch { copy.textContent = "복사 실패"; } setTimeout(() => (copy.textContent = "복사"), 1500); });
+  const clear = mk("지우기", () => { lines.length = 0; warned = false; body.textContent = ""; paint(); save(); });
+  tools.append(copy, clear);
   body = document.createElement("div");
-  const copy = document.createElement("button");
-  copy.textContent = "복사";
-  copy.style.cssText = "position:absolute;right:4px;top:-30px;pointer-events:auto;font:12px sans-serif;padding:4px 10px;min-height:28px";
-  copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(lines.join("\n")); copy.textContent = "복사됨"; } catch { copy.textContent = "복사 실패"; }
-    setTimeout(() => (copy.textContent = "복사"), 1500);
-  });
-  panel.append(body, copy);
-  document.body.append(panel);
+  panel.append(tools, body);
+  toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.textContent = "●";
+  toggle.style.cssText = "width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.6);color:#fff;font:12px sans-serif;padding:0;line-height:1;opacity:.85";
+  toggle.addEventListener("click", () => { panel.hidden = !panel.hidden; paint(); });
+  box.append(panel, toggle);
+  document.body.append(box);
+  window.__debugBox = box;
+  paint();
 
-  write(`debug 시작 UA=${navigator.userAgent.replace(/\s+/g, " ").slice(0, 80)}`);
+  write(`── 새로 열림 debug 시작 UA=${navigator.userAgent.replace(/\s+/g, " ").slice(0, 80)}`);
   write(`viewport ${innerWidth}x${innerHeight} dpr${devicePixelRatio} fonts=${document.fonts?.status} readyState=${document.readyState}`);
   for (const [at, ...rest] of queue) write(`(앞서 기록 @${(at / 1000).toFixed(2)}) ${rest.join(" ")}`);
 

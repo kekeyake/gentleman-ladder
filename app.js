@@ -9,10 +9,17 @@ const notice = document.querySelector("#notice");
 const toast = document.querySelector("#notice-toast");
 const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
-// 임시 진단(?debug=1일 때만): 모바일 첫 탭 문제의 원인을 찾는 기록. 원인이 나오면 debug.js와 debugLog 호출을 지운다.
+// 임시 진단: ?debug=1로 한 번 열면 이 기기의 localStorage에 켜 두고 계속 기록하며, ?debug=0으로 끈다(끄면 기록도 지운다).
+// 켜지 않은 기기는 debug.js를 불러오지 않는다. 2026-12-28까지 재현이 없으면 debug.js와 debugLog 호출을 지운다.
+const debugKey = "gentleman-ladder-debug";
+try {
+  if (params.get("debug") === "1") localStorage.setItem(debugKey, "1");
+  else if (params.get("debug") === "0") { localStorage.removeItem(debugKey); localStorage.removeItem(debugKey + "-log"); }
+} catch {}
+const debugOn = (() => { try { return localStorage.getItem(debugKey) === "1"; } catch { return params.get("debug") === "1"; } })();
 const debugQueue = [];
-let debugLog = params.get("debug") === "1" ? (...args) => debugQueue.push([performance.now(), ...args]) : () => {};
-if (params.get("debug") === "1") import("./debug.js?v=debug1").then(module => { debugLog = module.startDebug(debugQueue); });
+let debugLog = debugOn ? (...args) => debugQueue.push([performance.now(), ...args]) : () => {};
+if (debugOn) import("./debug.js?v=debug2").then(module => { debugLog = module.startDebug(debugQueue); });
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
 const kakaoInApp = /KAKAOTALK/i.test(navigator.userAgent);
