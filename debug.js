@@ -96,12 +96,68 @@ export function startDebug(queue = []) {
     if (next !== height) { write(`문서 높이 ${height}→${next}`); height = next; }
   }).observe(document.documentElement);
 
-  // 가설 c: 스크롤 위치 변화.
-  let y = scrollY;
+  // 가설 c: 스크롤 위치·뷰포트 변화. 버스트로 오는 scroll·resize는 150ms로 묶어 한 줄로 남기고, "직전 변화 시각"은 매 이벤트마다 갱신한다.
+    let loadAt = performance.getEntriesByType?.("navigation")?.[0]?.loadEventEnd || null;
+  window.addEventListener("load", () => { loadAt ??= performance.now(); }, { once: true });
+  let lastScroll = null, lastViewport = null;
+  const ago = at => `${((performance.now() - at) / 1000).toFixed(2)}s전`;
+  // 탭 기록에 붙이는 "로드 후 경과 시간"과 직전 스크롤·뷰포트 변화로부터의 경과 시간.
+  const timing = () => `[로드+${t()}s${loadAt ? ` (load이벤트+${((performance.now() - loadAt) / 1000).toFixed(2)}s)` : ""}`
+    + ` · 직전 스크롤 ${lastScroll ? `${ago(lastScroll.t)} y=${lastScroll.y}` : "없음"}`
+    + ` · 직전 뷰포트 ${lastViewport ? `${ago(lastViewport.t)} ${lastViewport.kind}` : "없음"}]`;
+  const vvText = () => { const v = window.visualViewport; return v ? `vv h=${Math.round(v.height)} w=${Math.round(v.width)} top=${Math.round(v.offsetTop)} left=${Math.round(v.offsetLeft)} scale=${v.scale.toFixed(2)} (inner ${innerWidth}x${innerHeight})` : "vv 없음"; };
+  let y = scrollY, scrollTimer = null;
   window.addEventListener("scroll", () => {
-    const next = Math.round(scrollY);
-    if (Math.abs(next - y) >= 1) { write(`scroll ${y}→${next}`); y = next; }
+    lastScroll = { t: performance.now(), y: Math.round(scrollY) };
+    if (scrollTimer) return;
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      const next = Math.round(scrollY);
+      if (Math.abs(next - y) >= 1) { write(`scroll ${y}→${next}`); y = next; }
+    }, 150);
   }, { passive: true });
+  for (const kind of ["resize", "scroll"]) {
+    let timer = null;
+    window.visualViewport?.addEventListener(kind, () => {
+      lastViewport = { t: performance.now(), kind: `vv ${kind}` };
+      if (timer) return;
+      timer = setTimeout(() => { timer = null; write(`visualViewport ${kind} ${vvText()}`); }, 150);
+    }, { passive: true });
+  }
+  window.addEventListener("resize", () => { lastViewport = { t: performance.now(), kind: "window resize" }; write(`window resize ${innerWidth}x${innerHeight}`); }, { passive: true });
+  write(`처음 ${vvText()}`);
+
+  // 탭 위치가 컨트롤 안인지 가까운 밖인지. 버튼 가장자리를 눌러 빗나간 것인지 가르는 데 쓴다.
+  const nearest = (x, yy) => {
+    let best = null;
+    for (const el of document.querySelectorAll("button, a[href], summary, input, select, textarea, [role=button]")) {
+      if (window.__debugBox?.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - yy, 0, yy - r.bottom), d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { el, d, r };
+    }
+    return best ? `가까운 컨트롤 ${describe(best.el)} ${best.d === 0 ? "안" : `${Math.round(best.d)}px 밖`}` : "가까운 컨트롤 없음";
+  };
+
+  // touch 이벤트: 모두 passive(스크롤·탭 동작에 영향 없음). pointercancel이 브라우저의 터치 취소(스크롤 시작 등)인지 가르는 용도.
+  let touch = null;
+  const point = e => { const c = e.changedTouches?.[0] ?? e.touches?.[0]; return c ? `(${Math.round(c.clientX)},${Math.round(c.clientY)})` : "(좌표 없음)"; };
+  document.addEventListener("touchstart", e => {
+    if (inPanel(e)) return;
+    const c = e.touches[0];
+    touch = { t: performance.now(), x: c.clientX, y: c.clientY, moved: false };
+    write(`touchstart ${point(e)} ${e.touches.length}손가락 ${describe(e.target)} cancelable=${e.cancelable} ${nearest(c.clientX, c.clientY)} ${timing()}`);
+  }, { capture: true, passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!touch || touch.moved || inPanel(e)) return;
+    touch.moved = true; const c = e.touches[0];
+    write(`touchmove(첫) ${point(e)} Δ(${Math.round(c.clientX - touch.x)},${Math.round(c.clientY - touch.y)}) ${Math.round(performance.now() - touch.t)}ms 뒤 cancelable=${e.cancelable} y=${Math.round(scrollY)}`);
+  }, { capture: true, passive: true });
+  for (const name of ["touchend", "touchcancel"]) document.addEventListener(name, e => {
+    if (inPanel(e)) return;
+    write(`${name}${name === "touchcancel" ? " 취소" : ""} ${point(e)} ${touch ? Math.round(performance.now() - touch.t) : "?"}ms 뒤${touch?.moved ? " (움직임 있음)" : ""} y=${Math.round(scrollY)} ${timing()}`, name === "touchcancel");
+  }, { capture: true, passive: true });
 
   // 가설 a: 탭 도중 DOM 교체. 같은 탭의 pointerdown·pointerup·click 대상과 연결 상태를 비교한다.
   // pointerdown에서 pointerup까지 10px 넘게 움직였으면 스크롤(드래그)로 본다: click이 없는 게 정상이므로 경고하지 않고 "스크롤"로 남긴다.
@@ -109,18 +165,24 @@ export function startDebug(queue = []) {
   const pointer = name => event => {
     if (inPanel(event)) return;
     const target = event.target;
-    if (name === "pointerdown") { tapCount++; last = { down: target, up: null, clicked: false, n: tapCount, x: event.clientX, y: event.clientY, scroll: false }; }
+    if (name === "pointerdown") { tapCount++; last = { down: target, up: null, clicked: false, n: tapCount, x: event.clientX, y: event.clientY, scroll: false, cancel: false, t: performance.now() }; }
+    if (name === "pointercancel") {
+      // 브라우저가 터치를 취소한 것. 좌표는 (0,0)이라 이동 거리는 계산하지 않는다. 빨간 경고 대상.
+      last.cancel = true;
+      write(`#${last.n ?? "?"} pointercancel 취소 ${event.pointerType} ${describe(target)} down 뒤 ${last.t ? Math.round(performance.now() - last.t) : "?"}ms touch-action=${target instanceof Element ? getComputedStyle(target).touchAction : "?"} y=${Math.round(scrollY)} ${vvText()} ${timing()}`, true);
+      return;
+    }
     if (name === "pointerup") last.up = target;
     const moved = Math.round(Math.hypot(event.clientX - (last.x ?? event.clientX), event.clientY - (last.y ?? event.clientY)));
     const scrolled = name !== "pointerdown" && moved > scrollSlop;
     if (scrolled) last.scroll = true;
     const same = !scrolled && last.down && target !== last.down ? ` ≠down(${last.down.isConnected ? "연결" : "분리됨"})` : "";
-    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${scrolled ? ` 스크롤(이동 ${moved}px)` : ""}${same}${event.defaultPrevented ? " 취소됨" : ""}`, !target.isConnected && !scrolled || Boolean(same));
+    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${scrolled ? ` 스크롤(이동 ${moved}px)` : ""}${same}${event.defaultPrevented ? " 취소됨" : ""}${name === "pointerdown" ? ` ${nearest(event.clientX, event.clientY)} ${timing()}` : ""}`, !target.isConnected && !scrolled || Boolean(same));
     if (name === "pointerup" && !scrolled) {
       const n = last.n, downTarget = last.down;
       setTimeout(() => {
-        if (last.n === n && !last.clicked && !last.scroll && !event.defaultPrevented) {
-          write(`#${n} pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)})`, true);
+        if (last.n === n && !last.clicked && !last.scroll && !last.cancel && !event.defaultPrevented) {
+          write(`#${n} pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)}) ${timing()}`, true);
         }
       }, 500);
     }
