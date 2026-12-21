@@ -21,8 +21,11 @@ export function refundFor({ amount, play_date, canceled_on, applied_on, reason }
 // 예약자 이름 비교는 공백(중간 포함)을 모두 무시한다.
 const nameKey = (s) => String(s ?? "").replace(/\s+/g, "");
 
+// 클럽 비용이 아닌 계정(club_expense=false, 예: 클럽 밖 모임이 쓰는 코트)은 돈 계산·캡처 등록에서 뺀다.
+export const isClubExpense = (account) => account?.club_expense !== false;
+
 export function bookingPrompt(accounts) {
-  const active = accounts.filter((a) => !a.archived);
+  const active = accounts.filter((a) => !a.archived && isClubExpense(a));
   const pairs = active.filter((a) => nameKey(a.holder_name)).map((a) => `${a.holder_name.trim()} → ${a.label}`);
   return [
     "첨부한 코트 예약 내역 캡처를 표로 정리해줘.",
@@ -124,11 +127,12 @@ export function diffBookings(rows, existing) {
   return result;
 }
 
-export function importPayload(diff, { today, reimburseNew }) {
+export function importPayload(diff, { today, reimburseNew, accounts = [] }) {
+  const free = new Set(accounts.filter((a) => !isClubExpense(a)).map((a) => a.id));
   const inserts = diff.added.map(({ line, holder, ...row }) => {
     const body = { ...row };
     if (row.status === "canceled") body.canceled_on = today;
-    else if (reimburseNew) body.reimbursed_on = today;
+    else if (reimburseNew && !free.has(row.account_id)) body.reimbursed_on = today;
     return body;
   });
   const updates = diff.changed.map(({ row, before, fields }) => {
@@ -159,11 +163,73 @@ const totals = (list) => {
   return { sent, refunds, returned, toReturn: refunds - returned, clubCost: sent - refunds };
 };
 
+const inMonth = (b, month) => b.play_date.slice(0, 7) === month;
+
+// 클럽 비용 아님 계정의 예약은 합계에서 모두 뺀다. 계정별 count·amount는 취소를 뺀 건수와 대관료 합이다.
 export function monthSummary(bookings, month, accounts) {
-  const list = bookings.filter((b) => b.play_date.slice(0, 7) === month);
+  const free = new Set(accounts.filter((a) => !isClubExpense(a)).map((a) => a.id));
+  const list = bookings.filter((b) => inMonth(b, month) && !free.has(b.account_id));
   const byAccount = accounts
+    .filter(isClubExpense)
     .map((a) => ({ account_id: a.id, label: a.label, list: list.filter((b) => b.account_id === a.id) }))
     .filter((a) => a.list.length)
-    .map(({ list: mine, ...rest }) => ({ ...rest, ...totals(mine) }));
+    .map(({ list: mine, ...rest }) => {
+      const live = mine.filter((b) => b.status !== "canceled");
+      return { ...rest, count: live.length, amount: live.reduce((n, b) => n + b.amount, 0), ...totals(mine) };
+    });
   return { ...totals(list), byAccount };
+}
+
+// ───────── 날짜 × 코트 판 ─────────
+export const EXTRA_COURT = 5; // 그 달 예약이 없어도 열을 보이는 코트(클럽 비용 아님 예약을 화면에서 넣는 자리)
+const hhmm = (t) => String(t ?? "").slice(0, 5);
+
+// 그 달에 가장 많은 시간대. 같으면 빠른 시작, 그다음 긴 쪽.
+export function usualTime(bookings) {
+  const counts = new Map();
+  for (const b of bookings) {
+    const key = `${hhmm(b.starts_at)}|${hhmm(b.ends_at)}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const best = [...counts].sort(([ka, na], [kb, nb]) => nb - na || ka.localeCompare(kb) || 0)[0];
+  if (!best) return null;
+  const [starts_at, ends_at] = best[0].split("|");
+  return { starts_at, ends_at };
+}
+
+export function courtBoard(bookings, month) {
+  const list = bookings.filter((b) => inMonth(b, month));
+  const courts = [...new Set([EXTRA_COURT, ...list.map((b) => b.court)])].sort((a, b) => a - b);
+  const dates = [...new Set(list.map((b) => b.play_date))].sort();
+  const days = dates.map((date) => ({
+    date,
+    cells: courts.map((court) => list.filter((b) => b.play_date === date && b.court === court)
+      .sort((a, b) => hhmm(a.starts_at).localeCompare(hhmm(b.starts_at)))),
+  }));
+  return { days, courts, usual: usualTime(list) };
+}
+
+// 계정 색: 클럽 비용 계정을 sort_order 순(보관 포함, 그래야 보관해도 색이 안 바뀜)으로 4색에 돌려 쓴다.
+export function accountTones(accounts) {
+  const tones = new Map();
+  accounts.filter(isClubExpense).sort((a, b) => a.sort_order - b.sort_order).forEach((a, i) => tones.set(a.id, `c${i % 4}`));
+  for (const a of accounts) if (!isClubExpense(a)) tones.set(a.id, "free");
+  return tones;
+}
+
+// 판 위 "할 일": 사유 선택 / 반환 받음 / 보냄이 필요한 예약(클럽 비용 아님 계정 제외).
+export function courtTodos(bookings, month, accounts) {
+  const free = new Set(accounts.filter((a) => !isClubExpense(a)).map((a) => a.id));
+  return bookings.filter((b) => inMonth(b, month) && !free.has(b.account_id))
+    .map((booking) => ({ booking, flag: bookingFlag(booking) }))
+    .filter((t) => t.flag)
+    .sort((a, b) => a.booking.play_date.localeCompare(b.booking.play_date) || a.booking.court - b.booking.court);
+}
+
+// 빈 칸 → 클럽 비용 아님 예약(캡처 없이 화면에서만 넣는다). 시간은 그 달 평소 시간, 금액 0, 지급일 없음.
+export function freeBookingPayload({ account_id, play_date, court, usual }) {
+  return {
+    account_id, play_date, court, starts_at: usual?.starts_at ?? "20:00", ends_at: usual?.ends_at ?? "22:00",
+    amount: 0, status: "paid", booking_no: null, applied_on: null, reimbursed_on: null, note: "",
+  };
 }

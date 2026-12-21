@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   refundFor, BOOKING_HEADER, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary,
+  courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, EXTRA_COURT,
 } from "../courts.js";
 
 const accounts = [
@@ -206,4 +207,110 @@ test("월 합계", () => {
   assert.equal(s.byAccount.find((x) => x.account_id === "acc-b").label, "클럽B");
   const done = monthSummary([{ ...list[2], returned_on: "2027-01-29" }], "2027-01", accounts);
   assert.deepEqual({ returned: done.returned, toReturn: done.toReturn, clubCost: done.clubCost }, { returned: 2250, toReturn: 0, clubCost: 250 });
+});
+
+// ───────── 날짜 × 코트 판 ─────────
+const boardAccounts = [
+  { id: "acc-a", label: "클럽A", sort_order: 1, club_expense: true, archived: false },
+  { id: "acc-b", label: "클럽B", sort_order: 2, club_expense: true, archived: false },
+  { id: "acc-c", label: "클럽C", sort_order: 3, club_expense: true, archived: false },
+  { id: "acc-d", label: "클럽D", sort_order: 4, club_expense: true, archived: false },
+  { id: "acc-s", label: "클럽S", sort_order: 5, club_expense: false, archived: false },
+];
+const bk = (id, account_id, play_date, court, extra = {}) => ({
+  id, account_id, play_date, court, starts_at: "20:00:00", ends_at: "22:00:00", amount: 2500, status: "paid",
+  reimbursed_on: "2026-12-01", canceled_on: null, cancel_reason: null, refund_amount: null, returned_on: null, ...extra,
+});
+// 12월 예시: 11건(취소 2건, 5번 코트 클럽 비용 아님 1건 포함)
+const december = [
+  bk("1", "acc-a", "2026-12-02", 3),
+  bk("2", "acc-b", "2026-12-02", 4),
+  bk("3", "acc-c", "2026-12-09", 3),
+  bk("4", "acc-a", "2026-12-09", 4, { status: "canceled", canceled_on: "2026-12-08" }),
+  bk("5", "acc-d", "2026-12-16", 3),
+  bk("6", "acc-b", "2026-12-16", 4, { starts_at: "19:00:00", ends_at: "20:00:00", amount: 1250 }),
+  bk("7", "acc-a", "2026-12-23", 3, { status: "canceled", canceled_on: "2026-12-20", cancel_reason: "rain", refund_amount: 2500 }),
+  bk("8", "acc-c", "2026-12-23", 4),
+  bk("9", "acc-b", "2026-12-30", 3),
+  bk("10", "acc-c", "2026-12-30", 3, { starts_at: "19:00:00", ends_at: "20:00:00", amount: 1250, reimbursed_on: null }),
+  bk("11", "acc-s", "2026-12-30", 5, { amount: 0, reimbursed_on: null }),
+];
+
+test("판: 행은 예약이 있는 날짜, 열은 쓴 코트(+5번 열 항상), 같은 칸은 시간순으로 쌓는다", () => {
+  const board = courtBoard(december, "2026-12");
+  assert.deepEqual(board.courts, [3, 4, 5]);
+  assert.deepEqual(board.days.map((d) => d.date), ["2026-12-02", "2026-12-09", "2026-12-16", "2026-12-23", "2026-12-30"]);
+  assert.deepEqual(board.days[0].cells.map((l) => l.map((b) => b.id)), [["1"], ["2"], []]);
+  assert.deepEqual(board.days[4].cells.map((l) => l.map((b) => b.id)), [["10", "9"], [], ["11"]]);
+  // 다른 달 예약은 섞이지 않는다
+  assert.equal(courtBoard([...december, bk("x", "acc-a", "2027-01-06", 9)], "2026-12").courts.includes(9), false);
+});
+
+test("판: 예약이 없는 달도 5번 열은 남고, 5번 밖 코트는 오름차순", () => {
+  assert.deepEqual(courtBoard([], "2027-02"), { days: [], courts: [EXTRA_COURT], usual: null });
+  const board = courtBoard([bk("a", "acc-a", "2027-02-03", 7), bk("b", "acc-a", "2027-02-03", 2)], "2027-02");
+  assert.deepEqual(board.courts, [2, 5, 7]);
+});
+
+test("평소 시간: 그 달에 가장 많은 시간대, 같으면 빠른 시작 → 긴 쪽", () => {
+  assert.deepEqual(usualTime(december), { starts_at: "20:00", ends_at: "22:00" });
+  const tie = [bk("a", "acc-a", "2026-12-02", 1, { starts_at: "21:00:00", ends_at: "22:00:00" }), bk("b", "acc-a", "2026-12-02", 2, { starts_at: "19:00:00", ends_at: "20:00:00" })];
+  assert.deepEqual(usualTime(tie), { starts_at: "19:00", ends_at: "20:00" });
+  assert.equal(usualTime([]), null);
+  assert.deepEqual(courtBoard(december, "2026-12").usual, { starts_at: "20:00", ends_at: "22:00" });
+});
+
+test("계정 색: club_expense 계정은 sort_order 순서로 4색, 아닌 계정은 회색", () => {
+  const tones = accountTones(boardAccounts);
+  assert.deepEqual(["acc-a", "acc-b", "acc-c", "acc-d", "acc-s"].map((id) => tones.get(id)), ["c0", "c1", "c2", "c3", "free"]);
+  const five = accountTones([...boardAccounts, { id: "acc-e", label: "클럽E", sort_order: 6, club_expense: true, archived: false }]);
+  assert.equal(five.get("acc-e"), "c0");
+  // sort_order가 뒤섞여 들어와도, 보관해도 색은 그대로
+  const shuffled = accountTones([...boardAccounts].reverse().map((a) => (a.id === "acc-a" ? { ...a, archived: true } : a)));
+  assert.equal(shuffled.get("acc-a"), "c0");
+  assert.equal(shuffled.get("acc-d"), "c3");
+});
+
+test("클럽 비용 아님 계정은 요약·계정별 합계에서 빠진다", () => {
+  const summary = monthSummary(december, "2026-12", boardAccounts);
+  assert.deepEqual({ sent: summary.sent, refunds: summary.refunds, returned: summary.returned, toReturn: summary.toReturn, clubCost: summary.clubCost },
+    { sent: 21250, refunds: 2500, returned: 0, toReturn: 2500, clubCost: 18750 });
+  assert.deepEqual(summary.byAccount.map((a) => [a.label, a.count, a.amount]), [["클럽A", 1, 2500], ["클럽B", 3, 6250], ["클럽C", 3, 6250], ["클럽D", 1, 2500]]);
+  // 금액이 있고 지급일이 있어도 클럽 비용 아님 계정은 세지 않는다
+  const withCost = monthSummary([...december, bk("12", "acc-s", "2026-12-30", 5, { amount: 2500 })], "2026-12", boardAccounts);
+  assert.equal(withCost.sent, 21250);
+  assert.ok(!withCost.byAccount.some((a) => a.account_id === "acc-s"));
+});
+
+test("할 일: 사유 선택·반환 받음·보냄이 필요한 예약만 날짜·코트 순", () => {
+  const todos = courtTodos(december, "2026-12", boardAccounts);
+  assert.deepEqual(todos.map((t) => [t.booking.id, t.flag]), [["4", "reason"], ["7", "return"], ["10", "unpaid"]]);
+  assert.deepEqual(courtTodos(december, "2027-01", boardAccounts), []);
+  // 클럽 비용 아님(지급일 없음)은 할 일이 아니다
+  assert.ok(!todos.some((t) => t.booking.account_id === "acc-s"));
+});
+
+test("빈 칸 → 클럽 비용 아님 저장 내용", () => {
+  const usual = { starts_at: "20:00", ends_at: "22:00" };
+  assert.deepEqual(freeBookingPayload({ account_id: "acc-s", play_date: "2026-12-16", court: 5, usual }), {
+    account_id: "acc-s", play_date: "2026-12-16", court: 5, starts_at: "20:00", ends_at: "22:00",
+    amount: 0, status: "paid", booking_no: null, applied_on: null, reimbursed_on: null, note: "",
+  });
+  assert.equal(freeBookingPayload({ account_id: "acc-s", play_date: "2026-12-16", court: 4, usual: null }).starts_at, "20:00");
+  assert.equal(freeBookingPayload({ account_id: "acc-s", play_date: "2026-12-16", court: 4, usual: { starts_at: "19:00", ends_at: "21:00" } }).ends_at, "21:00");
+});
+
+test("붙여넣기 저장: 클럽 비용 아님 계정은 오늘 보낸 것으로 기록하지 않는다", () => {
+  const rows = [
+    { line: 1, booking_no: "n1", account_id: "acc-a", play_date: "2026-12-02", starts_at: "20:00", ends_at: "22:00", court: 3, amount: 2500, status: "paid", applied_on: null },
+    { line: 2, booking_no: "n2", account_id: "acc-s", play_date: "2026-12-02", starts_at: "20:00", ends_at: "22:00", court: 5, amount: 0, status: "paid", applied_on: null },
+  ];
+  const { inserts } = importPayload(diffBookings(rows, []), { today: "2026-12-28", reimburseNew: true, accounts: boardAccounts });
+  assert.equal(inserts[0].reimbursed_on, "2026-12-28");
+  assert.ok(!inserts[1].reimbursed_on);
+});
+
+test("AI 요청문 클럽 명칭 목록에서 클럽 비용 아님 계정은 뺀다", () => {
+  const p = bookingPrompt(boardAccounts);
+  assert.ok(p.includes("클럽D") && !p.includes("클럽S"));
 });
