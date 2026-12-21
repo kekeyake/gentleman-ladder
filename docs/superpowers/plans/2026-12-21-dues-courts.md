@@ -1,5 +1,7 @@
 # 회비 납입 현황 · 코트 예약 기록 Implementation Plan
 
+> **2026-12-21 회비 제거:** 회비(Task 2, Task 4와 회비 관련 부분)는 만든 뒤 쓰지 않기로 해 지웠다. 이 계획의 코트 예약 부분(Task 3, 5)만 남아 있다. 기록용으로 그대로 둔다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 운영진 화면 `클럽 운영`에 회비(분기별 미납 계산)와 코트 예약(AI 붙여넣기 등록, 환불 계산, 예약자와 주고받은 돈) 장부를 더한다.
