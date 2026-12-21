@@ -59,10 +59,22 @@ export function startDebug(queue = []) {
   toggle = document.createElement("button");
   toggle.type = "button";
   toggle.textContent = "●";
-  toggle.style.cssText = "width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.6);color:#fff;font:12px sans-serif;padding:0;line-height:1;opacity:.85";
+  toggle.style.cssText = "width:32px;height:32px;min-width:32px;min-height:32px;border-radius:50%;border:1px solid rgba(255,255,255,.6);color:#fff;font:12px sans-serif;padding:0;line-height:1;opacity:.85";
   toggle.addEventListener("click", () => { panel.hidden = !panel.hidden; paint(); });
   box.append(panel, toggle);
   document.body.append(box);
+  // 열린 dialog(showModal)는 top layer라 body에 둔 버튼이 가려진다. dialog가 열려 있으면 그 안으로 옮기고, 닫히거나 화면을 다시 그려
+  // dialog가 사라지면 body로 되돌린다. 하단 고정 메뉴(운영 화면, 휴대폰)가 있으면 그 위에 둔다.
+  const place = () => {
+    const want = [...document.querySelectorAll("dialog[open]")].pop() ?? document.body;
+    if (box.parentElement !== want) want.append(box);
+    const nav = want === document.body ? document.querySelector(".admin-nav") : null;
+    const covered = nav && getComputedStyle(nav).position === "fixed" && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().height : 0;
+    box.style.bottom = `${6 + covered}px`;
+  };
+  new MutationObserver(place).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+  addEventListener("resize", place);
+  place();
   window.__debugBox = box;
   paint();
 

@@ -19,7 +19,7 @@ try {
 const debugOn = (() => { try { return localStorage.getItem(debugKey) === "1"; } catch { return params.get("debug") === "1"; } })();
 const debugQueue = [];
 let debugLog = debugOn ? (...args) => debugQueue.push([performance.now(), ...args]) : () => {};
-if (debugOn) import("./debug.js?v=debug2").then(module => { debugLog = module.startDebug(debugQueue); });
+if (debugOn) import("./debug.js?v=debug3").then(module => { debugLog = module.startDebug(debugQueue); });
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
 const kakaoInApp = /KAKAOTALK/i.test(navigator.userAgent);
