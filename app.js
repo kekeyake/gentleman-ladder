@@ -1,5 +1,5 @@
-import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v12";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=2";
+import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v13";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=5";
 

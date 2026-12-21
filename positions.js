@@ -1,3 +1,5 @@
+import { modeResolver } from "./rating.js?v=rating-v13";
+
 export const returnSides = { ad: "애드(백)", deuce: "듀스(포)" };
 
 export function returnSide(match, team, player) {
@@ -7,11 +9,12 @@ export function returnSide(match, team, player) {
 
 export function playerHistory(data, player, mode = "all") {
   const meetings = new Map(data.meetings.map(meeting => [meeting.id, meeting]));
+  const modeOf = modeResolver(data);
   const rows = [];
   for (const match of data.matches) {
     const meeting = meetings.get(match.meeting_id);
     if (!meeting || match.canceled || match.score_a == null || match.score_b == null ||
-        (mode !== "all" && mode !== match.mode)) continue;
+        (mode !== "all" && mode !== modeOf(match))) continue;
     const teamA = [match.a1, match.a2];
     const teamB = [match.b1, match.b2];
     const isA = teamA.includes(player);
@@ -62,10 +65,11 @@ export const pairMinGames = 3;
 // score는 (승+1)/(승패+2)로, 1전 1승이 5전 4승보다 앞서지 않게 한다. 정렬과 추천에만 쓰고 화면에는 실제 승률을 보인다.
 export function pairStats(data, include = () => true) {
   const meetings = new Set(data.meetings.map(meeting => meeting.id));
+  const modeOf = modeResolver(data);
   const pairs = new Map();
   const blank = () => ({ wins: 0, losses: 0, draws: 0 });
   for (const match of data.matches) {
-    if (!meetings.has(match.meeting_id) || match.canceled || match.mode !== "ladder" ||
+    if (!meetings.has(match.meeting_id) || match.canceled || modeOf(match) !== "ladder" ||
         match.score_a == null || match.score_b == null) continue;
     for (const [team, own, other] of [["a", match.score_a, match.score_b], ["b", match.score_b, match.score_a]]) {
       const ids = [match[team + "1"], match[team + "2"]];
