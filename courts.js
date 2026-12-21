@@ -1,6 +1,6 @@
 // 코트 예약 계산: DOM·네트워크 없는 순수 모듈. 명세 docs/dues-courts-spec.md.
 // 날짜는 "YYYY-MM-DD" 문자열, 시각은 "HH:00".
-export const BOOKING_HEADER = ["계정", "예약번호", "이용일", "시작", "끝", "코트", "금액", "상태", "신청일"];
+export const BOOKING_HEADER = ["예약자", "계정", "예약번호", "이용일", "시작", "끝", "코트", "금액", "상태", "신청일"];
 
 const dayNumber = (date) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86400000;
 const validDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
@@ -18,25 +18,32 @@ export function refundFor({ amount, play_date, canceled_on, applied_on, reason }
   return { refund: amount - deduction, deduction };
 }
 
+// 예약자 이름 비교는 공백(중간 포함)을 모두 무시한다.
+const nameKey = (s) => String(s ?? "").replace(/\s+/g, "");
+
 export function bookingPrompt(accounts) {
-  const labels = accounts.filter((a) => !a.archived).map((a) => a.label);
+  const active = accounts.filter((a) => !a.archived);
+  const pairs = active.filter((a) => nameKey(a.holder_name)).map((a) => `${a.holder_name.trim()} → ${a.label}`);
   return [
     "첨부한 코트 예약 내역 캡처를 표로 정리해줘.",
     "",
-    `클럽 명칭은 다음 중 하나만 써: ${labels.join(", ")}`,
-    "캡처마다 맨 위에 클럽 명칭이 한 줄 적혀 있어. 그 이름을 계정 열에 써줘.",
+    "예약자 이름 → 클럽 명칭 대응표:",
+    ...pairs,
+    "",
+    `클럽 명칭은 다음 중 하나만 써: ${active.map((a) => a.label).join(", ")}`,
     "",
     "머리줄을 포함해 탭으로 구분한 표로만 답해(설명 금지). 열 순서:",
     BOOKING_HEADER.join("\t"),
     "",
     "규칙:",
+    "- 캡처에 보이는 예약자 본명을 예약자 칸에 그대로 적고, 계정 칸에는 대응표의 클럽 명칭을 적어라. 대응표에 없는 이름이면 계정 칸을 비워라.",
     "- 같은 예약의 이어지는 시간대(예: 20-21시, 21-22시)는 한 줄로 합쳐 시작 20, 끝 22로 써. 이어지지 않으면 줄을 나눠.",
     "- 시작·끝은 시(0~23) 숫자만, 코트는 번호만 써.",
     "- 금액은 숫자만 써(쉼표·원 빼기).",
     "- 상태는 결제완료, 예약취소 중 하나만 써.",
     "- 날짜(이용일, 신청일)는 YYYY-MM-DD로 써.",
     "- 학익배수지 외 장소의 예약은 빼.",
-    "- 예: 클럽 명칭\t342296\t2026-12-31\t20\t22\t3\t2500\t결제완료\t2026-11-25",
+    "- 예: 예약자 이름\t클럽 명칭\t342296\t2026-12-31\t20\t22\t3\t2500\t결제완료\t2026-11-25",
   ].join("\n");
 }
 
@@ -49,7 +56,10 @@ export function parseBookingTable(text, accounts) {
   const rows = [];
   const errors = [];
   const seen = new Set();
-  const byLabel = new Map(accounts.filter((a) => !a.archived).map((a) => [a.label.trim(), a.id]));
+  const active = accounts.filter((a) => !a.archived);
+  const byLabel = new Map(active.map((a) => [a.label.trim(), a]));
+  const byHolder = new Map();
+  for (const a of active) if (nameKey(a.holder_name)) byHolder.set(nameKey(a.holder_name), [...(byHolder.get(nameKey(a.holder_name)) ?? []), a]);
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1;
     const t = raw.trim();
@@ -62,9 +72,20 @@ export function parseBookingTable(text, accounts) {
     if (cells[0] === BOOKING_HEADER[0]) return;
     const fail = (reason) => errors.push({ line, text: t, reason });
     if (cells.length < BOOKING_HEADER.length) return fail("칸이 부족합니다");
-    const [label, no, play_date, s, e, c, a, st, applied] = cells;
-    const account_id = byLabel.get(label);
-    if (!account_id) return fail(`모르는 계정입니다(${label})`);
+    const [holder, label, no, play_date, s, e, c, a, st, applied] = cells;
+    // 예약자 이름이 있으면 그 이름으로 계정을 정하고 AI가 적은 계정은 확인용으로만 본다.
+    // 예약자 칸이 비면 계정 칸을 쓴다(예약자 이름을 아직 안 넣은 계정용).
+    let account_id;
+    if (holder) {
+      const owners = byHolder.get(nameKey(holder)) ?? [];
+      if (!owners.length) return fail(`대응표에 없는 예약자입니다(${holder})`);
+      if (owners.length > 1) return fail(`예약자 이름이 같은 계정이 둘 이상입니다(${owners.map((o) => o.label).join(", ")})`);
+      if (label && label !== owners[0].label.trim()) return fail(`예약자 불일치(${label} ↔ 예약자 계정 ${owners[0].label})`);
+      account_id = owners[0].id;
+    } else {
+      account_id = byLabel.get(label)?.id;
+      if (!account_id) return fail(label ? `모르는 계정입니다(${label})` : "예약자와 계정이 모두 비었습니다");
+    }
     if (!validDate(play_date) || (applied && !validDate(applied))) return fail("날짜는 YYYY-MM-DD로 적어야 합니다");
     const starts_at = hourOf(s);
     const ends_at = hourOf(e);
@@ -79,7 +100,7 @@ export function parseBookingTable(text, accounts) {
       if (seen.has(no)) return fail("붙여넣은 표에 같은 예약번호가 있습니다");
       seen.add(no);
     }
-    rows.push({ line, booking_no: no || null, account_id, play_date, starts_at, ends_at, court, amount, status, applied_on: applied || null });
+    rows.push({ line, holder, booking_no: no || null, account_id, play_date, starts_at, ends_at, court, amount, status, applied_on: applied || null });
   });
   return { rows, errors };
 }
@@ -102,7 +123,7 @@ export function diffBookings(rows, existing) {
 }
 
 export function importPayload(diff, { today, reimburseNew }) {
-  const inserts = diff.added.map(({ line, ...row }) => {
+  const inserts = diff.added.map(({ line, holder, ...row }) => {
     const body = { ...row };
     if (row.status === "canceled") body.canceled_on = today;
     else if (reimburseNew) body.reimbursed_on = today;

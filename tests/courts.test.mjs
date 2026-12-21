@@ -5,9 +5,10 @@ import {
 } from "../courts.js";
 
 const accounts = [
-  { id: "acc-a", label: "클럽A", archived: false },
-  { id: "acc-b", label: "클럽B", archived: false },
-  { id: "acc-x", label: "클럽X", archived: true },
+  { id: "acc-a", label: "클럽A", holder_name: "홍길동", archived: false },
+  { id: "acc-b", label: "클럽B", holder_name: "김철수", archived: false },
+  { id: "acc-t", label: "팀클럽", holder_name: null, archived: false },
+  { id: "acc-x", label: "클럽X", holder_name: "이영희", archived: true },
 ];
 
 test("환불 계산", () => {
@@ -23,8 +24,8 @@ test("환불 계산", () => {
   assert.equal(r(null, "2026-12-20"), null);
 });
 
-const tsv = "클럽A\t342296\t2026-12-31\t20\t22\t3\t2,500\t결제완료\t2026-11-25";
-const expected = { booking_no: "342296", account_id: "acc-a", play_date: "2026-12-31", starts_at: "20:00", ends_at: "22:00", court: 3, amount: 2500, status: "paid", applied_on: "2026-11-25" };
+const tsv = "홍길동\t클럽A\t342296\t2026-12-31\t20\t22\t3\t2,500\t결제완료\t2026-11-25";
+const expected = { holder: "홍길동", booking_no: "342296", account_id: "acc-a", play_date: "2026-12-31", starts_at: "20:00", ends_at: "22:00", court: 3, amount: 2500, status: "paid", applied_on: "2026-11-25" };
 
 test("탭 구분 한 줄", () => {
   const { rows, errors } = parseBookingTable(tsv, accounts);
@@ -36,8 +37,8 @@ test("탭 구분 한 줄", () => {
 test("마크다운 표도 같은 결과", () => {
   const md = [
     "| " + BOOKING_HEADER.join(" | ") + " |",
-    "|---|---|---|---|---|---|---|---|---|",
-    "| 클럽A | 342296 | 2026-12-31 | 20 | 22 | 3 | 2,500 | 결제완료 | 2026-11-25 |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+    "| 홍길동 | 클럽A | 342296 | 2026-12-31 | 20 | 22 | 3 | 2,500 | 결제완료 | 2026-11-25 |",
   ].join("\n");
   const a = parseBookingTable(md, accounts);
   const b = parseBookingTable(tsv, accounts);
@@ -46,7 +47,7 @@ test("마크다운 표도 같은 결과", () => {
 });
 
 test("머리줄·빈 줄 무시, 쉼표 구분, 시각·금액 표기", () => {
-  const text = `${BOOKING_HEADER.join("\t")}\n\n클럽A,342148,2026-12-03,20,22,4,2500,결제완료,2026-11-25\n클럽A\t1\t2026-12-03\t20시\t21:00\t4\t2500원\t예약취소\t2026-11-25`;
+  const text = `${BOOKING_HEADER.join("\t")}\n\n홍길동,클럽A,342148,2026-12-03,20,22,4,2500,결제완료,2026-11-25\n홍길동\t클럽A\t1\t2026-12-03\t20시\t21:00\t4\t2500원\t예약취소\t2026-11-25`;
   const { rows, errors } = parseBookingTable(text, accounts);
   assert.deepEqual(errors, []);
   assert.equal(rows.length, 2);
@@ -59,30 +60,77 @@ test("머리줄·빈 줄 무시, 쉼표 구분, 시각·금액 표기", () => {
 
 test("오류 줄", () => {
   const bad = (line) => parseBookingTable(line, accounts).errors;
-  assert.match(bad("클럽C\t1\t2026-12-03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /계정/);
-  assert.match(bad("클럽X\t1\t2026-12-03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /계정/);
-  assert.equal(bad("클럽A\t1\t2026-12-03\t22\t20\t4\t2500\t결제완료\t2026-11-25").length, 1);
-  assert.equal(bad("클럽A\t1\t2026-12-03\t20\t22\t21\t2500\t결제완료\t2026-11-25").length, 1);
-  assert.match(bad("클럽A\t1\t2026-12-03\t20\t22\t4\t2500\t대기\t2026-11-25")[0].reason, /상태/);
-  assert.match(bad("클럽A\t1\t12/03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /날짜/);
-  assert.match(bad("클럽A\t1\t2026-12-03")[0].reason, /칸/);
+  assert.match(bad("박모름\t\t1\t2026-12-03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /예약자/);
+  assert.match(bad("이영희\t\t1\t2026-12-03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /예약자/);
+  assert.equal(bad("홍길동\t클럽A\t1\t2026-12-03\t22\t20\t4\t2500\t결제완료\t2026-11-25").length, 1);
+  assert.equal(bad("홍길동\t클럽A\t1\t2026-12-03\t20\t22\t21\t2500\t결제완료\t2026-11-25").length, 1);
+  assert.match(bad("홍길동\t클럽A\t1\t2026-12-03\t20\t22\t4\t2500\t대기\t2026-11-25")[0].reason, /상태/);
+  assert.match(bad("홍길동\t클럽A\t1\t12/03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /날짜/);
+  assert.match(bad("홍길동\t클럽A\t1\t2026-12-03")[0].reason, /칸/);
   const dup = parseBookingTable(`${tsv}\n${tsv}`, accounts);
   assert.equal(dup.rows.length, 1);
   assert.equal(dup.errors.length, 1);
   assert.equal(dup.errors[0].line, 2);
 });
 
-test("계정 이름 앞뒤 공백 무시", () => {
-  const { rows, errors } = parseBookingTable(tsv.replace("클럽A", " 클럽A "), accounts);
+test("예약자로 계정이 정해진다(계정 칸은 비어도 됨)", () => {
+  const { rows, errors } = parseBookingTable(tsv.replace("\t클럽A\t", "\t\t"), accounts);
   assert.deepEqual(errors, []);
   assert.equal(rows[0].account_id, "acc-a");
+  assert.equal(parseBookingTable(tsv.replace("홍길동\t클럽A", "김철수\t클럽B"), accounts).rows[0].account_id, "acc-b");
+});
+
+test("예약자 공백 차이 무시, 계정 칸 공백도 무시", () => {
+  for (const name of [" 홍길동 ", "홍 길동", "홍길동\u00a0"]) {
+    const { rows, errors } = parseBookingTable(tsv.replace("홍길동", name).replace("클럽A", " 클럽A "), accounts);
+    assert.deepEqual(errors, []);
+    assert.equal(rows[0].account_id, "acc-a");
+  }
+});
+
+test("AI가 적은 계정이 예약자의 계정과 다르면 오류", () => {
+  const { rows, errors } = parseBookingTable(tsv.replace("클럽A", "클럽B"), accounts);
+  assert.equal(rows.length, 0);
+  assert.equal(errors[0].reason, "예약자 불일치(클럽B ↔ 예약자 계정 클럽A)");
+  assert.match(parseBookingTable(tsv.replace("클럽A", "없는클럽"), accounts).errors[0].reason, /예약자 불일치\(없는클럽/);
+});
+
+test("대응표에 없는 예약자는 오류, 예약자가 비면 계정 칸을 쓴다(예약자 이름이 없는 계정용)", () => {
+  assert.match(parseBookingTable(tsv.replace("홍길동", "박모름"), accounts).errors[0].reason, /대응표에 없는 예약자입니다\(박모름\)/);
+  const blank = tsv.replace("홍길동", "");
+  assert.equal(parseBookingTable(blank, accounts).rows[0].account_id, "acc-a");
+  assert.match(parseBookingTable(blank.replace("클럽A", ""), accounts).errors[0].reason, /예약자/);
+  assert.match(parseBookingTable(blank.replace("클럽A", "클럽X"), accounts).errors[0].reason, /계정/);
+});
+
+test("예약자 이름이 같은 계정이 둘 이상이면 오류", () => {
+  const twin = [...accounts, { id: "acc-c", label: "클럽C", holder_name: "홍 길동", archived: false }];
+  const { rows, errors } = parseBookingTable(tsv, twin);
+  assert.equal(rows.length, 0);
+  assert.match(errors[0].reason, /같은 계정이 둘 이상.*클럽A.*클럽C/);
+});
+
+test("예약자 이름은 저장 본문에 들어가지 않는다", () => {
+  const { rows } = parseBookingTable(tsv, accounts);
+  const { inserts } = importPayload(diffBookings(rows, []), { today: "2027-01-01", reimburseNew: false });
+  assert.equal(rows[0].holder, "홍길동");
+  assert.ok(!("holder" in inserts[0]) && !("line" in inserts[0]));
 });
 
 test("AI 요청문에 머리줄과 보관 안 된 계정만 들어간다", () => {
   const p = bookingPrompt(accounts);
   assert.ok(p.includes(BOOKING_HEADER.join("\t")));
   assert.ok(p.includes("클럽A") && p.includes("클럽B"));
-  assert.ok(!p.includes("클럽X"));
+  assert.ok(!p.includes("클럽X") && !p.includes("이영희"));
+});
+
+test("AI 요청문에 예약자 → 클럽 명칭 대응표와 규칙이 들어간다", () => {
+  const p = bookingPrompt(accounts);
+  assert.ok(p.includes("홍길동 → 클럽A") && p.includes("김철수 → 클럽B"));
+  assert.ok(!p.includes("팀클럽 ←") && !p.includes("null"));
+  assert.match(p, /예약자 칸에 그대로/);
+  assert.match(p, /대응표에 없는 이름이면 계정 칸을 비워/);
+  assert.equal(BOOKING_HEADER[0], "예약자");
 });
 
 const stored = (extra = {}) => ({
