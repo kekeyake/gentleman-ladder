@@ -1773,17 +1773,16 @@ function tennistownPairsView(players, tier) {
   if (players.length < 2) return `<section class="tt-pairs" aria-labelledby="tt-pairs-title">${head}<p class="meta">출전 가능한 클럽원이 2명 이상일 때 추천해요.</p></section>`;
   const list = recommendedPairs(players, tier);
   return `<section class="tt-pairs" aria-labelledby="tt-pairs-title">${head}${list
-    ? `<p class="meta">함께 뛴 래더 성적과 레이팅으로 골랐어요.</p>${list}` : '<p class="meta">페어 규칙에 맞는 조합이 없어요.</p>'}</section>`;
+    ? `<p class="meta">함께 이긴 기록이 많은 페어부터, 기록이 없으면 레이팅 순이에요.</p>${list}` : '<p class="meta">페어 규칙에 맞는 조합이 없어요.</p>'}</section>`;
 }
 
 // 출전 가능한 클럽원끼리의 추천 페어. 티어의 페어 규칙(브론즈 테린이 입상 합계, 실버 일반 입상자끼리 불가)을 먼저 거른다.
-// 함께 뛴 래더 성적과 두 사람 레이팅을 섞어 줄을 세운다. 함께 뛴 경기가 많을수록 페어 성적 비중이 커진다(n/(n+3)).
 function recommendedPairs(players, tier) {
   if (players.length < 2) return "";
-  const details = ratingDetails();
   // 아직 경기에 한 번도 나오지 않은 클럽원은 대진 데이터에 없으므로, 이름은 출전 목록의 닉네임을 먼저 쓴다.
   const names = new Map(players.map(player => [player.id, player.nickname]));
   const nameOf = id => names.get(id) ?? nickname(id);
+  const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
   const pairs = new Map(clubPairs().map(pair => [pair.ids.join("|"), pair]));
   const openWinner = counts => counts.open > 0 || counts.nationalR16;
   const candidates = [];
@@ -1793,28 +1792,29 @@ function recommendedPairs(players, tier) {
     if (tier === "silver" && openWinner(first.counts) && openWinner(second.counts)) continue;
     const ids = [first.id, second.id].sort();
     const pair = pairs.get(ids.join("|"));
-    const strength = teamExpected(details, ids, ["", " "], data.players);
-    const weight = pair ? pair.decided / (pair.decided + 3) : 0;
-    candidates.push({ ids, pair, strength, score: weight * (pair?.score ?? 0.5) + (1 - weight) * strength });
+    const average = ids.reduce((sum, id) => sum + (ratingOf.get(id) ?? 1000), 0) / 2;
+    candidates.push({ ids, pair, average, played: Boolean(pair?.total) });
   }
   if (!candidates.length) return "";
-  // 점수 순으로 고르되 한 선수는 최대 2번까지만 나오게 한다(1위 선수와의 조합으로만 채워지는 것을 막는다).
+  // 함께 뛴 래더 기록이 있는 페어를 먼저, 순승(승-패) 큰 순 → 승수 많은 순 → 평균 레이팅 순. 기록이 없는 페어는 그 아래 평균 레이팅 순.
+  // 한 선수는 최대 2번까지만 나오게 한다(레이팅 1위와의 조합으로만 목록이 채워지는 것을 막는다).
+  const byOrder = (a, b) => (b.played - a.played)
+    || (a.played ? (b.pair.wins - b.pair.losses) - (a.pair.wins - a.pair.losses) || b.pair.wins - a.pair.wins : 0)
+    || b.average - a.average;
   const top = [], appearances = new Map();
-  for (const candidate of candidates.sort((a, b) => b.score - a.score)) {
+  for (const candidate of candidates.sort(byOrder)) {
     if (candidate.ids.some(id => (appearances.get(id) ?? 0) >= 2)) continue;
     top.push(candidate);
     candidate.ids.forEach(id => appearances.set(id, (appearances.get(id) ?? 0) + 1));
     if (top.length === 5) break;
   }
-  const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
-  return `<ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
+  return `<ol class="list pair-ranking">${top.map(({ ids, pair, average }, index) => {
       const side = pairSuggestion(ids, pair, nameOf);
-      const average = Math.round(ids.reduce((sum, id) => sum + (ratingOf.get(id) ?? 1000), 0) / 2).toLocaleString("ko-KR");
       const history = pair?.total ? `함께 ${pair.total}전 ${pairRecord(pair)}` : "함께 뛴 래더 기록 없음";
       return `<li><span class="pair-rank">${index + 1}</span>
         <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nameOf(id))).join(" · ")}</strong>
           <span class="meta">${[history, side?.reason].filter(Boolean).join(" · ")}</span></div>
-        <div class="pair-record"><strong>${pair?.decided >= pairMinGames ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
+        <div class="pair-record"><strong>${pair?.decided >= pairMinGames ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${Math.round(average).toLocaleString("ko-KR")}</span></div></li>`;
     }).join("")}</ol>`;
 }
 
