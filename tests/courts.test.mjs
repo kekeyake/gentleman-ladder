@@ -108,7 +108,7 @@ test("예약자가 비면 예약자 이름이 없는 계정에만 계정 칸을 
   assert.equal(noHolder.rows[0].account_id, "acc-t");
   const withHolder = parseBookingTable(blank, accounts);
   assert.equal(withHolder.rows.length, 0);
-  assert.equal(withHolder.errors[0].reason, "예약자 이름이 없습니다(클럽A은 예약자 확인 계정)");
+  assert.equal(withHolder.errors[0].reason, "예약자 이름이 없습니다(클럽A: 예약자 확인 계정)");
   const emptyString = accounts.map((a) => (a.holder_name === null ? { ...a, holder_name: "" } : a));
   assert.equal(parseBookingTable(blank.replace("클럽A", "팀클럽"), emptyString).rows[0].account_id, "acc-t");
 });

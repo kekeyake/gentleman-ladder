@@ -85,7 +85,7 @@ export function parseBookingTable(text, accounts) {
     } else {
       const account = byLabel.get(label);
       if (!account) return fail(label ? `모르는 계정입니다(${label})` : "예약자와 계정이 모두 비었습니다");
-      if (nameKey(account.holder_name)) return fail(`예약자 이름이 없습니다(${account.label}은 예약자 확인 계정)`);
+      if (nameKey(account.holder_name)) return fail(`예약자 이름이 없습니다(${account.label}: 예약자 확인 계정)`);
       account_id = account.id;
     }
     if (!validDate(play_date) || (applied && !validDate(applied))) return fail("날짜는 YYYY-MM-DD로 적어야 합니다");
