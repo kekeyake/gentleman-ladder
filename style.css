@@ -26,6 +26,8 @@
 
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
+/* 페이지 맨 위·아래의 오버스크롤 튕김을 없앤다(튕기는 도중의 탭은 아이폰에서 click이 사라졌다). 시트·다이얼로그 안의 overscroll-behavior: contain은 그대로. */
+html, body { overscroll-behavior-y: none; }
 html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
 /* 터치 기기(아이폰 사파리 포함)는 overflow만으로 뒤 화면이 막히지 않아 body를 고정한다. 위치는 app.js가 복원한다. */
 @media (pointer: coarse) {
