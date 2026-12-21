@@ -1796,10 +1796,13 @@ function recommendedPairs(players, tier) {
     candidates.push({ ids, pair, average, played: Boolean(pair?.total) });
   }
   if (!candidates.length) return "";
-  // 함께 뛴 래더 기록이 있는 페어를 먼저, 순승(승-패) 큰 순 → 승수 많은 순 → 평균 레이팅 순. 기록이 없는 페어는 그 아래 평균 레이팅 순.
+  // 세 단계: ① 순승(승-패) 1 이상 → ② 기록 없음·순승 0 → ③ 순승 마이너스. 단계 안에서는 함께 뛴 기록이 있는 페어를 먼저
+  // 순승 큰 순 → 승수 많은 순 → 평균 레이팅 순으로, 기록이 없는 페어는 그 뒤에 평균 레이팅 순으로 세운다.
   // 한 선수는 최대 2번까지만 나오게 한다(레이팅 1위와의 조합으로만 목록이 채워지는 것을 막는다).
-  const byOrder = (a, b) => (b.played - a.played)
-    || (a.played ? (b.pair.wins - b.pair.losses) - (a.pair.wins - a.pair.losses) || b.pair.wins - a.pair.wins : 0)
+  const net = candidate => candidate.played ? candidate.pair.wins - candidate.pair.losses : 0;
+  const stage = candidate => net(candidate) >= 1 ? 0 : net(candidate) === 0 ? 1 : 2;
+  const byOrder = (a, b) => (stage(a) - stage(b)) || (b.played - a.played)
+    || (a.played ? net(b) - net(a) || b.pair.wins - a.pair.wins : 0)
     || b.average - a.average;
   const top = [], appearances = new Map();
   for (const candidate of candidates.sort(byOrder)) {
