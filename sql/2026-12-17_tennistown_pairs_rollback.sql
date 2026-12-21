@@ -1,3 +1,7 @@
+-- !!! 2026-12-21 옛 테이블 ladder_tt_results 삭제로 사용 불가. 실행하지 말 것. !!!
+-- (옛 테이블이 있다는 전제로 쓰인 SQL이다. 지금 실행하면 새 테이블 ladder_tt_entries·ladder_tt_entry_players의 데이터가 모두 지워지고,
+--  공개 함수가 이미 없는 옛 테이블을 읽도록 바뀌어 회원 화면의 대회 정보가 깨진다. 기록용으로만 보관한다.)
+
 -- 테니스타운 페어 연결 되돌리기. 필요할 때만 실행한다(실행하지 않은 상태로 보관).
 -- 새 테이블(ladder_tt_entries, ladder_tt_entry_players)과 관련 함수·트리거를 지우고,
 -- 공개 함수를 2026-12-16_tennistown.sql 버전으로 되돌린다. 옛 테이블 ladder_tt_results는 건드리지 않고
