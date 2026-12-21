@@ -524,7 +524,8 @@ async function loadLedger() {
     const [courtAccounts, courtBookings, courtNotes] = await Promise.all([
       adminRecords("court_accounts", "sort_order.asc,created_at.asc"),
       adminRecords("court_bookings", "play_date.asc,starts_at.asc"),
-      rest("court_month_notes", "?select=*&order=month.asc&limit=200") // month가 기본키라 id 정렬을 붙이는 adminRecords를 쓰지 않는다
+      // 월 메모만 못 읽어도 판은 보여 준다(null). month가 기본키라 id 정렬을 붙이는 adminRecords를 쓰지 않는다
+      rest("court_month_notes", "?select=*&order=month.asc&limit=200").catch(() => null)
     ]);
     return { courtAccounts, courtBookings, courtNotes };
   } catch {
@@ -918,6 +919,7 @@ function courtTodoList(month) {
 }
 
 function courtNotePanel(month) {
+  if (!ledger.courtNotes) return '<p class="meta cb-note-error" role="status">월별 메모를 불러오지 못했습니다</p>';
   const note = ledger.courtNotes.find(item => String(item.month).slice(0, 7) === month)?.note ?? "";
   if (courtNoteEdit) {
     return `<form class="cb-note-form" data-action="court-note" data-month="${month}"><label class="field">${Number(month.slice(5))}월 메모<textarea name="note" maxlength="200" rows="3">${escapeHtml(note)}</textarea></label>
@@ -978,7 +980,7 @@ function courtsPanel() {
     `<li><span class="cb-swatch cb-${tones.get(item.account_id)}" aria-hidden="true"></span><strong>${escapeHtml(item.label)}</strong><span class="meta">${item.count}건 · ${won(item.amount)}</span></li>`).join("")}</ul>` : "";
   return `<section class="panel stack" id="courts">${nav}
     ${courtNotePanel(month)}
-    <p class="cb-summary">${figures(summary).map(([name, value]) => `<span class="nowrap">${name} <strong>${value.toLocaleString("ko-KR")}</strong></span>`).join(" · ")}</p>
+    <p class="cb-summary">${figures(summary).map(([name, value], index) => `<span class="nowrap">${index ? "· " : ""}${name} <strong>${value.toLocaleString("ko-KR")}</strong></span>`).join(" ")}</p>
     ${courtTodoList(month)}
     <div class="court-tools" role="group" aria-label="예약 등록">
       <button type="button" class="${courtTool === "add" ? "" : "secondary"}" data-click="court-tool" data-tool="add" aria-expanded="${courtTool === "add"}" aria-controls="court-add">예약 추가</button>
