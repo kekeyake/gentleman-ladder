@@ -55,7 +55,7 @@ node --test tests/*.test.mjs                # 테니스타운 판정, 코트 예
 - match: `id, meeting_id, round, court, a1, a2, b1, b2, score_a, score_b, mode(ladder|casual), canceled, a_deuce, b_deuce, timed, tiebreak_points`
 - `timed`는 DB 트리거가 스코어로 정합니다(양 팀 5게임 이하, 5:5 제외). 스코어 규칙은 테이블 제약으로 막혀 있습니다.
 - ball purchase: `id, purchased_on, boxes | cans, note, created_at, updated_at`
-- 코트 예약(운영 전용, 실명·금액 데이터는 저장소에 두지 않음): `ladder_court_accounts`(`id, label, sort_order, archived`, `label`은 예약 사이트의 클럽 명칭), `ladder_court_bookings`(`id, booking_no, account_id, play_date, starts_at, ends_at, court, amount, applied_on, status(paid|canceled), canceled_on, cancel_reason(rain|club), refund_amount, reimbursed_on(예약자에게 보낸 날), returned_on(환불을 돌려받은 날), note`)
+- 코트 예약(운영 전용, 실명·금액 데이터는 저장소에 두지 않음): `ladder_court_accounts`(`id, label, holder_name, sort_order, archived`, `label`은 예약 사이트의 클럽 명칭, `holder_name`은 예약자 본명으로 이 운영진 전용 칸에만 둠), `ladder_court_bookings`(`id, booking_no, account_id, play_date, starts_at, ends_at, court, amount, applied_on, status(paid|canceled), canceled_on, cancel_reason(rain|club), refund_amount, reimbursed_on(예약자에게 보낸 날), returned_on(환불을 돌려받은 날), note`)
 
 ## 화면 구조
 
@@ -107,6 +107,7 @@ node --test tests/*.test.mjs                # 테니스타운 판정, 코트 예
 
 ### 2026-12-21
 
+- **예약자 확인(AI 붙여넣기):** 실제 예약 화면에는 계정 주인의 본명이 보이고 AI는 어느 계정인지 모르므로, 표 맨 앞에 `예약자` 칸을 두고 계정은 예약자 이름으로 정합니다(`courts.js`의 `parseBookingTable()`). AI가 적은 계정 칸은 확인용이라 비어도 되고, 예약자의 계정과 다르면 오류입니다. 모르는 예약자와 같은 이름의 계정이 둘 이상인 경우도 오류입니다. 예약자 칸이 비면 계정 칸을 씁니다(예약자 이름을 넣지 않은 계정용). **실명은 운영진 전용 DB 칸(`ladder_court_accounts.holder_name`)에만 두고 저장소·회원 화면·예약 기록에는 두지 않으며**, 예약자 이름은 예약 기록에 저장하지 않고 미리보기에서 확인용으로만 보입니다. 요청문은 이 칸에서 대응표를 만들어 복사 때마다 새로 생성됩니다. 예약 계정 패널에서 계정마다 예약자 이름을 입력·수정합니다.
 - **회비 기능 제거:** 회비 내역은 카카오 모임통장에서 확인하므로 회비 화면·계산 모듈(`dues.js`)·선수 [관리]의 시작월 칸을 지웠습니다. 테이블은 삭제 SQL(`sql/2026-12-21_dues_drop.sql`)로 지웁니다(저장소에는 파일만 두고 운영 DB 실행은 따로 합니다).
 - **코트 예약 장부:** 카카오뱅크 거래내역은 연동하지 않습니다(개인용 API가 없고 오픈뱅킹은 사업자 서류가 필요). 운영진이 예약을 입력하거나 AI가 정리한 표를 붙여넣습니다. 예약번호가 같으면 새로 만들지 않고 갱신하며, 지급일·반환일·사유·환불액·메모는 비교·덮어쓰기에서 빼서 같은 캡처를 다시 붙여도 지워지지 않습니다. 새로 들어온 예약취소 줄은 취소일을 오늘로 두고 사유는 비워 `사유 선택`으로 남깁니다. 예약 계정은 사람 이름이 아니라 예약 사이트에 등록한 클럽 명칭이며 실명·금액은 저장소에 두지 않습니다. 화면은 사용자 확인을 거쳐 바꾼 부분이 있어(지급·반환 대기를 배지 대신 버튼) 명세 8장에 정리했습니다. 아직 실제 폰(카카오톡 인앱 포함)에서 확인하지 않았습니다.
 
