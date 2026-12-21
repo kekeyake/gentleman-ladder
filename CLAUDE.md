@@ -13,17 +13,17 @@ Claude(Claude Code, claude.ai)가 이 저장소에서 작업할 때 읽는 작�
 
 ## 실행과 확인
 
-빌드와 린트는 없습니다. 자동 테스트는 테니스타운 판정에만 있습니다.
+빌드와 린트는 없습니다. 자동 테스트는 테니스타운 판정(`tennistown.js`)과 회비·코트 예약 계산(`dues.js`, `courts.js`)에만 있습니다.
 
 ```bash
 python -m http.server 8000                  # 회원: http://localhost:8000/  운영: /?admin=1
-node --input-type=module --check < app.js   # 문법 검사 (rating.js, positions.js, tennistown.js도 같은 방식)
-node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
+node --input-type=module --check < app.js   # 문법 검사 (rating.js, positions.js, tennistown.js, dues.js, courts.js도 같은 방식)
+node --test tests/*.test.mjs                # 테니스타운 판정, 회비, 코트 예약 계산 테스트(파일 하나만 돌리려면 tests/dues.test.mjs처럼 지정)
 ```
 
 - ES 모듈이라 `index.html`을 파일로 직접 열면 동작하지 않습니다. 반드시 서버로 엽니다.
 - **로컬에서 열어도 운영 중인 Supabase에 연결됩니다.** 점수·리턴 자리·새 공 저장은 실제 데이터를 바꾸므로, 저장 동작은 목업 데이터로 확인합니다.
-- `rating.js`와 `positions.js`는 DOM과 네트워크를 쓰지 않는 순수 모듈이라, Node에서 import해 `{ players, meetings, matches }`를 넣고 계산만 따로 확인할 수 있습니다. `tennistown.js`도 같은 순수 모듈입니다.
+- `rating.js`와 `positions.js`는 DOM과 네트워크를 쓰지 않는 순수 모듈이라, Node에서 import해 `{ players, meetings, matches }`를 넣고 계산만 따로 확인할 수 있습니다. `tennistown.js`, `dues.js`, `courts.js`도 같은 순수 모듈입니다.
 
 ## 코드 흐름
 
@@ -35,6 +35,7 @@ node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
 - **다이얼로그 재사용:** `rosterSheet()`와 `ballSheet()`는 `meetingRoster()`와 `ballUsagePanel()`이 만든 HTML에서 `</summary>`와 마지막 `</details>` 사이를 잘라 씁니다. 두 함수의 `<details>` 구조를 바꾸면 다이얼로그도 확인합니다.
 - **테니스타운 출전 자격:** 판정은 `tennistown.js`의 `judgeTennistown()`만 하고(규칙은 `docs/tennistown-spec.md` 4장), 화면은 결과를 보여주기만 합니다. 규정이 바뀌면 `tennistown.js`의 숫자와 규칙만 고칩니다. 화면에서 붙이는 문구(`judgeWithNotes()`의 첫 출전 입상 표시, `winCountsFrom()`의 반영일)도 판정 결과를 바꾸지 않습니다. 운영은 `ladder_tt_entries`와 연결 선수(`ladder_tt_entry_players`)를 한 번에 읽어 `tennistownRows()`가 선수별 줄로 펼치고, 만들기·수정은 `ladder_tt_save_entry`, 삭제는 `ladder_tt_entries`에서 합니다. 회원은 `ladder_public_tennistown()`이 주는 값만 씁니다. 페어를 이루는 두 줄은 `id`(출전 id)가 같으므로 기록은 `entry_id`와 `player_id`로 구분하고(`tennistownRecord()`), 판정 모듈에는 선수별 줄 그대로 넘깁니다. 규칙은 `docs/tennistown-spec.md` 7장입니다. 운영 출전 확인과 회원 `대회 출전` 다이얼로그는 `tennistownCheckBody()` 마크업을 함께 쓰므로(회원 쪽은 읽기 전용), 한쪽을 바꾸면 다른 쪽도 확인합니다. 선택 상태(대회일·`kind`·등급·결과 탭 `view`·접힌 칸 `open`)는 `tennistownCheck`에 두고 회원 다이얼로그를 열 때마다 `freshTennistownCheck()`로 처음으로 돌리며, 대회일·등급을 바꿀 때는 `updateTennistownCheck()`가 `#tt-check-result`만 다시 그립니다. 대회 종류는 `tournamentKinds` 한곳에 두고 종류를 더하면 그 종류의 판정은 따로 만듭니다(지금 판정은 테니스타운뿐).
 - **회원 프로필 탭:** 테니스타운 기록이 있는 클럽원 프로필은 경기·대회 탭이고(`profileTab`, `switchProfileTab()`), 열 때마다 경기 탭과 맨 위에서 시작합니다. 열 때 초점은 이름 제목으로 가고, 필터·탭을 눌러 다시 그릴 때는 누른 버튼의 초점을 유지합니다.
+- **회비·코트 예약 장부(운영 전용):** 계산은 `dues.js`(분기별 낼 달·미납·입금 제안, 월은 `"YYYY-MM"` 문자열)와 `courts.js`(환불, AI 붙여넣기 표 해석, 기존 예약과 비교, 배지 상태, 월 합계)만 하고, 화면은 결과를 보여주기만 합니다. 회비 금액·시작 시점은 `dues.js`의 `DUES_START`·`DUES_RATES`에, 환불 규정은 `courts.js`의 `refundFor()`에 있으므로 규정이 바뀌면 그 숫자만 고칩니다. 테이블 4개는 운영진만 읽고 쓰며 회원 공개 함수는 없습니다. `loadLedger()`가 `ledger`에 한 번에 읽고 못 읽으면 `null`입니다(`dues_members`는 `id` 칸이 없어 `adminRecords()` 대신 `rest()`로 읽음). 클럽 운영의 하위 탭 상태는 `clubTab`, 분기·월은 `duesQuarter`·`courtMonth`, 열어 둔 예약 도구는 `courtTool`, 붙여넣기 글과 미리보기는 `courtImport`에 둡니다. 회비 시작월은 선수 메뉴 [관리] 패널(`dues_members`)에서 고칩니다. 새 모듈을 고치면 `app.js` import의 `?v=` 값을 바꿉니다. 규칙은 `docs/dues-courts-spec.md`입니다.
 - **스코어 규칙:** `rating.js`의 `scoreKind()`, `app.js`의 `scorePayload()`, DB 제약·RPC에 나뉘어 있으므로 바꿀 때 함께 맞춥니다.
 
 ## 코드 원칙
@@ -42,7 +43,7 @@ node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
 - 빌드 도구와 프레임워크를 들이지 않습니다. 정적 파일 그대로 GitHub Pages에 배포되어야 합니다.
 - 화면은 `app.js`에서 문자열 템플릿으로 그립니다. 사용자 입력은 반드시 `escapeHtml`을 거쳐 넣습니다.
 - 화면 작업과 로직 작업을 섞지 않습니다. 화면을 바꿀 때는 데이터 처리, 레이팅 계산, Supabase 호출을 건드리지 않고, 바꿔야 하면 먼저 알립니다.
-- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다. `rating.js`, `positions.js`, `tennistown.js`를 바꾸면 `app.js` 맨 위 import의 `?v=` 값과 `index.html`의 `app.js` `?v=` 값을 모두 바꿉니다.
+- `app.js`나 `style.css`를 바꾸면 `index.html`의 `?v=` 값을 새 값으로 바꿉니다. `rating.js`, `positions.js`, `tennistown.js`, `dues.js`, `courts.js`를 바꾸면 `app.js` 맨 위 import의 `?v=` 값과 `index.html`의 `app.js` `?v=` 값을 모두 바꿉니다.
 - 데이터베이스 변경은 아래 `데이터베이스(SQL)` 절차를 따릅니다. SQL은 여러 번 실행해도 안전하게 쓰고, 화면 파일보다 먼저 적용합니다.
 
 ### 데이터 필드(주요)
@@ -54,12 +55,14 @@ node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
 - match: `id, meeting_id, round, court, a1, a2, b1, b2, score_a, score_b, mode(ladder|casual), canceled, a_deuce, b_deuce, timed, tiebreak_points`
 - `timed`는 DB 트리거가 스코어로 정합니다(양 팀 5게임 이하, 5:5 제외). 스코어 규칙은 테이블 제약으로 막혀 있습니다.
 - ball purchase: `id, purchased_on, boxes | cans, note, created_at, updated_at`
+- 회비·코트 예약(운영 전용, 실명·금액 데이터는 저장소에 두지 않음): `ladder_dues_members`(`player_id, dues_from, dues_until` 매달 1일, 행이 없으면 회비 대상 아님), `ladder_dues_payments`(`id, player_id, paid_on, amount, from_month, to_month, note`), `ladder_court_accounts`(`id, label, sort_order, archived`, `label`은 예약 사이트의 클럽 명칭), `ladder_court_bookings`(`id, booking_no, account_id, play_date, starts_at, ends_at, court, amount, applied_on, status(paid|canceled), canceled_on, cancel_reason(rain|club), refund_amount, reimbursed_on(예약자에게 보낸 날), returned_on(환불을 돌려받은 날), note`)
 
 ## 화면 구조
 
 - **회원 화면:** 상단에 모임 날짜(‹ › 이동, 누르면 달력), 상태 배지, `참가 명단`·`새 공 추가`·`대회 출전` 버튼(다이얼로그). `대회 출전`은 운영의 `테니스타운 출전 확인`과 같은 내용(대회일·등급을 고르면 클럽원을 가능·불가로 나눔, 이유, 시작일, 기한)을 읽기 전용으로 보여주며 게스트와 메모는 나오지 않습니다. 결과는 `출전 명단`·`추천 페어` 탭으로 나뉘고(처음은 출전 명단), 출전 불가와 시작일 미등록·미가입은 접혀 있습니다. 세 버튼은 폭을 똑같이 나누지 않고 글자 길이에 맞춰 한 줄에 둡니다. 그 아래 순서별 대진. 시간은 평소와 다를 때만, 코트 목록은 대진 카드에만 표시합니다. 캔볼 재고와 합계는 회원에게 보여주지 않습니다.
 - **회원 선수 프로필:** 위쪽에 경기·대회 탭. 경기 탭은 레이팅 요약과 최근 경기, 대회 탭은 맨 위에 테니스타운 출전 카드(제목 아래에 "테니스 시작일"과 "오늘 대회 기준" 두 줄, 구력 개월 수는 보이지 않음), 그 아래 대회 성적 목록(읽기 전용, 입상 배지, 날짜는 휴대폰에서 따로 한 줄)입니다. 게스트 프로필에는 탭이 없습니다. 운영 화면의 클럽원 프로필도 같은 탭이며, 이미 읽어 둔 대회 성적을 씁니다(메모 제외).
 - **운영 화면:** 메뉴 4개(모임·선수·기록·클럽 운영). 데스크톱은 왼쪽 메뉴, 모바일은 하단 탭. 모임 메뉴는 상단에 모임 선택과 공개·마감을 두고 일정·참가 명단·대진 하위 탭으로 나눕니다. 처음 열면 모임 › 대진. 선수 메뉴는 맨 위에 `테니스타운 출전 확인`(대회일·등급을 고르면 클럽원을 가능·불가로 나눔. 이름 옆에 시작일, 가능 쪽에 구력 기한을 보이고 실버는 입상 횟수만, 휴대폰에서는 한 사람당 두 줄. 결과는 `출전 명단`·`추천 페어` 탭, 불가·미등록은 접음. 대회 종류가 둘 이상이 되면 대회일 옆에 `대회` 선택 상자가 나옴)이 있고, 클럽원의 [관리] 패널에서 시작일·미가입과 대회 성적을 입력합니다. 성적 폼의 "파트너"(복식에서만; 없음·클럽원·클럽 밖 선수)로 두 사람을 한 출전에 묶고, 대회 성적 줄(회원·운영 공통)에는 "페어 ○○"가 붙습니다.
+- **운영 화면 클럽 운영:** 하위 탭 `회비 · 코트 예약 · 공`(처음은 회비, 모임 메뉴의 하위 탭과 같은 모양). 회비는 분기(‹ ›)별 완납 현황과 미납 금액, 줄을 펼쳐 입금 추가(남은 달·금액을 채워 줌), 접힌 입금 기록. 코트 예약은 월(‹ ›)별 요약(보낸 돈·돌려받은 돈·돌려받을 돈·클럽 부담), 예약 줄, `예약 추가`·`AI로 한꺼번에 등록`(요청문 복사 → 표 붙여넣기 → 미리보기 → 저장), 접힌 예약 계정. 배지는 예외에만 하나씩(회비 `이월`, 예약 `사유 선택`)이고 `미지급`·`반환 대기`는 줄 안의 `보냄`·`반환 받음` 버튼이 대신합니다.
 - 새 기능은 이 메뉴 구조 안에 넣습니다. 맞는 곳이 없으면 메뉴를 늘리기 전에 먼저 제안합니다.
 
 ## 디자인 기준
@@ -101,6 +104,10 @@ node --test tests/tennistown.test.mjs       # 테니스타운 판정 테스트
 ## 결정 기록
 
 최신 항목을 위에 둡니다.
+
+### 2026-12-21
+
+- **회비·코트 예약 장부:** 카카오뱅크 거래내역은 연동하지 않습니다(개인용 API가 없고 오픈뱅킹은 사업자 서류가 필요). 운영진이 입금을 입력하고 앱이 분기별 낼 달·미납을 계산합니다. 회비 대상(시작·마지막 월)을 선수 테이블 칸이 아니라 `ladder_dues_members`로 분리한 까닭은, 회원 공개 함수가 선수 행을 어떻게 내보내는지 저장소에서 확인할 수 없어 회비 정보가 회원 화면에 섞일 위험을 없애기 위해서입니다. 코트 예약은 예약번호가 같으면 새로 만들지 않고 갱신하며, 지급일·반환일·사유·환불액·메모는 비교·덮어쓰기에서 빼서 같은 캡처를 다시 붙여도 지워지지 않습니다. 새로 들어온 예약취소 줄은 취소일을 오늘로 두고 사유는 비워 `사유 선택`으로 남깁니다. 예약 계정은 사람 이름이 아니라 예약 사이트에 등록한 클럽 명칭이며 실명·금액은 저장소에 두지 않습니다. 화면 이름·배치는 사용자 확인을 거쳐 바꾼 부분이 있어(미납 배지 대신 금액, 지급·반환 대기를 배지 대신 버튼) 명세 9장에 정리했습니다. 두 화면 모두 아직 실제 폰(카카오톡 인앱 포함)에서 확인하지 않았습니다.
 
 ### 2026-12-18
 
