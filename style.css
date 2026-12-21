@@ -870,6 +870,7 @@ details summary { font-size: .9375rem; }
     grid-template-columns: repeat(4, 1fr); gap: 0;
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
     border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    touch-action: none; /* 막대 위 터치가 페이지 스크롤로 넘어가 click이 사라지지 않게 */
   }
   .admin-nav-item { justify-content: center; min-height: 52px; padding: 0 4px; font-size: .875rem; border-radius: 8px; }
   body:has(.admin-nav) main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }

@@ -3085,6 +3085,37 @@ root.addEventListener("submit", event => {
   }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
 });
 
+function goAdminMenu(key) {
+  adminMenu = key;
+  creatingMeeting = false;
+  render();
+  window.scrollTo({ top: 0 });
+  root.querySelector("#admin-title")?.focus({ preventScroll: true });
+}
+
+// 휴대폰 하단 고정 메뉴(.admin-nav): 아이폰은 탭하는 사이 손가락이 몇 px 밀리면 스크롤로 보고 click을 보내지 않거나 늦게 보낸다.
+// 같은 메뉴 버튼 위에서 눌렀다 떼면(터치만) 움직임이 있어도 pointerup에서 바로 이동하고, 뒤따르는 click은 한 번만 무시한다.
+// 마우스·키보드는 기존대로 click으로 처리한다.
+let navDown = null, navClickSkip = false, navSkipTimer = null;
+root.addEventListener("pointerdown", event => {
+  navClickSkip = false;
+  clearTimeout(navSkipTimer);
+  const item = event.pointerType === "touch" ? event.target.closest?.(".admin-nav-item") : null;
+  navDown = item ? { item, id: event.pointerId } : null;
+});
+root.addEventListener("pointerup", event => {
+  const down = navDown;
+  navDown = null;
+  if (!down || event.pointerType !== "touch" || event.pointerId !== down.id) return;
+  // 터치는 처음 누른 요소가 포인터를 계속 잡으므로(event.target이 그대로) 손가락이 실제로 놓인 자리의 요소로 본다.
+  const item = document.elementFromPoint(event.clientX, event.clientY)?.closest(".admin-nav-item");
+  if (!item || item !== down.item || !item.isConnected) return;
+  navClickSkip = true;
+  navSkipTimer = setTimeout(() => { navClickSkip = false; }, 1000);
+  goAdminMenu(item.dataset.adminMenu);
+});
+root.addEventListener("pointercancel", () => { navDown = null; });
+
 root.addEventListener("click", event => {
   highlightCorrectionCard(event);
   const roundButton = event.target.closest("[data-match-round]");
@@ -3159,11 +3190,9 @@ root.addEventListener("click", event => {
   }
   const menuButton = event.target.closest("[data-admin-menu]");
   if (menuButton) {
-    adminMenu = menuButton.dataset.adminMenu;
-    creatingMeeting = false;
-    render();
-    window.scrollTo({ top: 0 });
-    root.querySelector("#admin-title")?.focus({ preventScroll: true });
+    // 터치로 이미 pointerup에서 이동했다면 뒤따라 오는 click은 한 번만 무시한다(두 번 처리 방지).
+    if (navClickSkip) { navClickSkip = false; return; }
+    goAdminMenu(menuButton.dataset.adminMenu);
     return;
   }
   const tabButton = event.target.closest("[data-meeting-tab]");
