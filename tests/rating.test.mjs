@@ -94,6 +94,20 @@ test("취소된 경기와 게스트, 명단과 겹치는 선수는 한 번만 �
   assert.equal(ladderEligibility(m, players, withGuests).reason, "회원 5명이라 일반 경기로 기록됩니다");
 });
 
+test("회원 4명일 때 래더로 저장한 경기는 경기 추가로 회원 6명이 되면 앞 경기도 래더로 반영", () => {
+  const players = members(6);
+  const m = meeting("2027-01-08", players.slice(0, 4), two, "mt");
+  const first = { ...game("k1", ["m1", "m2", "m3", "m4"]), meeting_id: "mt", score_a: 6, score_b: 2 };
+  const second = { ...game("k2", ["m5", "m6", "m1", "m2"], { round: 2 }), meeting_id: "mt", score_a: 6, score_b: 4 };
+  const before = calculateRatingDetails({ players, meetings: [m], matches: [first] });
+  assert.equal(first.mode, "ladder"); // 저장값은 그대로 래더
+  assert.equal(before.ratings.find(r => r.id === "m1").matches, 0); // 회원 4명이라 계산에서만 일반
+  const after = calculateRatingDetails({ players, meetings: [m], matches: [first, second] });
+  assert.equal(after.ratings.find(r => r.id === "m1").matches, 2);
+  assert.equal(after.ratings.find(r => r.id === "m3").matches, 1);
+  assert.ok(after.ratings.find(r => r.id === "m1").rating > 1000);
+});
+
 test("modeResolver·계산·페어·이력도 경기에 나온 회원을 센다", () => {
   const players = members(6);
   const m = meeting("2027-01-08", players.slice(0, 4), two, "mt");

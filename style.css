@@ -1328,5 +1328,6 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .cb-empty-actions { display: flex; gap: 8px; }
 .cb-empty-actions > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
 
+.mode-note { display: block; margin-top: 4px; font-size: .8rem; }
 /* 래더 조건이 안 되는 모임의 안내 한 줄 */
 .ladder-notice { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--control-line); background: var(--canvas); color: var(--ink); }

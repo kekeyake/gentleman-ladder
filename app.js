@@ -143,10 +143,9 @@ function matchMode(match) {
 }
 const eligibility = meeting => ladderEligibility(meeting, data.players, data.matches.filter(match => match.meeting_id === meeting.id));
 const ladderNotice = meeting => { const { ok, reason } = eligibility(meeting); return ok ? "" : `<p class="meta ladder-notice" role="note">${escapeHtml(reason)}</p>`; };
-// 래더 조건이 안 되는 모임은 모드를 일반 하나로 고정한다(<select>는 비활성화하면 값이 안 넘어가므로 선택지를 줄인다).
-const modeOptions = (meeting, current) => eligibility(meeting).ok
-  ? `<option value="ladder">래더</option><option value="casual"${current === "casual" ? " selected" : ""}>일반</option>`
-  : '<option value="casual" selected>일반</option>';
+// 저장값은 운영진이 고른 모드 그대로(기본 래더)이고, 조건 미달이면 계산·표시할 때만 일반으로 본다(rating.js의 effectiveMode).
+const modeOptions = (current) => `<option value="ladder">래더</option><option value="casual"${current === "casual" ? " selected" : ""}>일반</option>`;
+const modeNote = meeting => eligibility(meeting).ok ? "" : '<small class="meta mode-note">지금은 조건 미달이라 일반으로 계산됩니다</small>';
 const matchChange = (match, id) => isScored(match) ? ratingDetails().changes.get(match.id)?.[id] ?? null : null;
 const reasonHtml = reason => reason.split(" · ").map(escapeHtml).join("<br>");
 function signed(value) {
@@ -2301,7 +2300,7 @@ function matchForm(meeting, match) {
   return `<form data-action="${match ? "edit-match" : "match"}" class="stack" data-id="${match?.id ?? meeting.id}">
     <div class="grid"><label class="field">코트<select name="court">${courtOptions(meeting.courts, match?.court)}</select></label>
     <label class="field">순서<input name="round" type="number" min="1" max="99" value="${round}" required></label>
-    <label class="field">모드<select name="mode">${modeOptions(meeting, match?.mode)}</select></label></div>
+    <label class="field">모드<select name="mode">${modeOptions(match?.mode)}</select>${modeNote(meeting)}</label></div>
     ${["a", "b"].map(team => `<fieldset class="match-form-team">
       <legend>${team.toUpperCase()}팀</legend>
       <div class="match-form-positions">${matchPositions.filter(([key]) => key.startsWith(team)).map(([key, label]) =>
@@ -2322,7 +2321,7 @@ function automaticSchedulePanel(meeting) {
     ${maxRounds > 0 ? `<form class="stack" data-action="draft-schedule" data-id="${meeting.id}">
       <div class="grid">
         <label class="field">추가할 순서 수<input name="rounds" type="number" min="1" max="${maxRounds}" value="${Math.min(draft?.rounds ?? 4, maxRounds)}" required></label>
-        <label class="field">모드<select name="mode">${modeOptions(meeting, draft?.mode)}</select></label>
+        <label class="field">모드<select name="mode">${modeOptions(draft?.mode)}</select>${modeNote(meeting)}</label>
         <label class="field">대진 방식<select name="style"><option value="close">접전 위주</option><option value="mix"${draft?.style === "mix" ? " selected" : ""}>골고루 섞기</option></select></label>
       </div>
       <p class="meta">접전 위주는 같은 날 같은 파트너를 먼저 피하고, 그 안에서 예상 승률을 되도록 ${closeRange()} 안으로 맞춰요. 골고루 섞기는 승률 차이보다 같은 파트너·상대를 피하는 걸 우선해요.</p>
@@ -2793,8 +2792,7 @@ function matchPayload(meeting, match, text, scheduled = byMeeting(meeting.id)) {
   }
   const pair = pairConflict(ids, fixedPairs(meeting.fixed_pairs));
   if (pair) throw new Error(`고정 페어 ${pair.map(nickname).join(" · ")} 두 선수를 같은 팀에 배정하세요.`);
-  // 래더 조건이 안 되는 모임은 폼·AI 표가 무엇을 골랐든 일반으로 저장한다.
-  return { court, round, mode: eligibility(meeting).ok ? text("mode") : "casual", ...players };
+  return { court, round, mode: text("mode"), ...players };
 }
 
 function importSchedule(meeting, input) {
@@ -2859,10 +2857,9 @@ function schedulePrompt(meeting, rounds = 4, conditions = "") {
   const lastPairs = previous ? [...new Set(byMeeting(previous.id).flatMap(match => [[match.a1, match.a2], [match.b1, match.b2]])
     .filter(team => team.every(id => roster.includes(id))).map(team => team.map(nickname).sort().join("+")))] : [];
   const firstRound = nextRound(meeting.id);
-  const modeName = eligibility(meeting).ok ? "래더" : "일반"; // 래더 조건이 안 되는 모임
   const request = firstRound <= 99
-    ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, ${modeName}`
-    : `1~99순서 중 아직 비어 있는 코트에 ${modeName} 경기 추가`;
+    ? `${firstRound}순서부터 ${Math.min(rounds, 100 - firstRound)}개 순서, 래더`
+    : "1~99순서 중 아직 비어 있는 코트에 래더 경기 추가";
   return [
     "아래 자료로 테니스 복식 대진을 짜줘.",
     `기본 요청: ${request}`,
@@ -3248,7 +3245,7 @@ root.addEventListener("submit", event => {
     if (action === "draft-schedule") {
       const meeting = data.meetings.find(item => item.id === id);
       const rounds = Number(text("rounds"));
-      const mode = eligibility(meeting).ok ? text("mode") : "casual";
+      const mode = text("mode");
       const style = text("style") === "mix" ? "mix" : "close";
       const matches = generateSchedule(meeting, rounds, mode, style);
       scheduleDraft = { meetingId: id, rounds, mode, style, matches, snapshot: scheduleSnapshot(meeting) };
