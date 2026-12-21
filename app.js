@@ -1779,7 +1779,14 @@ function recommendedPairs(players, tier) {
     candidates.push({ ids, pair, strength, score: weight * (pair?.score ?? 0.5) + (1 - weight) * strength });
   }
   if (!candidates.length) return "";
-  const top = candidates.sort((a, b) => b.score - a.score).slice(0, 5);
+  // 점수 순으로 고르되 한 선수는 최대 2번까지만 나오게 한다(1위 선수와의 조합으로만 채워지는 것을 막는다).
+  const top = [], appearances = new Map();
+  for (const candidate of candidates.sort((a, b) => b.score - a.score)) {
+    if (candidate.ids.some(id => (appearances.get(id) ?? 0) >= 2)) continue;
+    top.push(candidate);
+    candidate.ids.forEach(id => appearances.set(id, (appearances.get(id) ?? 0) + 1));
+    if (top.length === 5) break;
+  }
   const ratingOf = new Map(calculateRatings().map(player => [player.id, player.rating]));
   return `<ol class="list pair-ranking">${top.map(({ ids, pair }, index) => {
       const side = pairSuggestion(ids, pair, nameOf);
