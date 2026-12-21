@@ -2,7 +2,6 @@ import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamE
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=2";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary } from "./courts.js?v=1";
-import { DUES_START, monthOf, quarterMonths, quarterOf, shiftQuarter, duesRows, quarterSummary, suggestPayment, paymentMismatch, rateFor } from "./dues.js?v=1";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
@@ -77,20 +76,18 @@ let ratingSort = "rating";
 let showRatingGuests = false;
 let registrationReview;
 let balls = null;
-// 클럽 운영 장부(회비·코트 예약). 운영진만 읽고, 못 불러오면 null.
+// 클럽 운영 장부(코트 예약). 운영진만 읽고, 못 불러오면 null.
 let ledger = null;
 const clubTabs = [
-  ["dues", "회비"],
   ["courts", "코트 예약"],
   ["ball", "공"]
 ];
-let clubTab = "dues";
+let clubTab = "courts";
 let courtMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format().slice(0, 7);
 // AI 붙여넣기 등록: 붙여넣은 글, 미리보기 결과, "새 예약은 보낸 것으로" 선택.
 let courtImport = null;
 // 펼쳐 둔 도구: "add"(예약 추가), "import"(AI 등록), 없으면 null.
 let courtTool = null;
-let duesQuarter = quarterOf(monthOf(new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format()));
 let tennistown = null;
 // 출전 확인에서 고른 대회일·대회 종류·등급·결과 탭, 접힌 칸의 펼침 상태. 대회일이 null이면 오늘이다.
 // 열 때마다(회원 다이얼로그) 처음 상태로 돌아가고, 대회일·등급을 바꿔 결과만 다시 그릴 때는 그대로 둔다.
@@ -518,17 +515,15 @@ async function load() {
   render();
 }
 
-// 회비·코트 예약 장부. 운영진 전용이라 회원 화면에서는 부르지 않는다. dues_members는 id 칸이 없어 adminRecords 대신 직접 읽는다.
+// 코트 예약 장부. 운영진 전용이라 회원 화면에서는 부르지 않는다.
 async function loadLedger() {
   if (!admin) return null;
   try {
-    const [duesMembers, duesPayments, courtAccounts, courtBookings] = await Promise.all([
-      rest("dues_members", "?select=*&order=player_id.asc&limit=1000"),
-      adminRecords("dues_payments", "paid_on.desc,created_at.desc"),
+    const [courtAccounts, courtBookings] = await Promise.all([
       adminRecords("court_accounts", "sort_order.asc,created_at.asc"),
       adminRecords("court_bookings", "play_date.asc,starts_at.asc")
     ]);
-    return { duesMembers, duesPayments, courtAccounts, courtBookings };
+    return { courtAccounts, courtBookings };
   } catch {
     return null;
   }
@@ -785,113 +780,7 @@ function ballStockPanel() {
 
 const won = value => value.toLocaleString("ko-KR") + "원";
 
-// "2027-02","2027-03" → "2~3월". 해가 넘어가는 기간만 "26.11~27.1월"처럼 해를 붙인다.
-function monthsText(months) {
-  const runs = [];
-  for (const month of months) {
-    const last = runs.at(-1);
-    if (last && shiftMonth(last.at(-1), 1) === month) last.push(month);
-    else runs.push([month]);
-  }
-  const num = month => Number(month.slice(5));
-  const short = month => `${month.slice(2, 4)}.${num(month)}`;
-  return runs.map(run => {
-    const [first, end] = [run[0], run.at(-1)];
-    if (run.length === 1) return `${num(first)}월`;
-    return first.slice(0, 4) === end.slice(0, 4) ? `${num(first)}~${num(end)}월` : `${short(first)}~${short(end)}월`;
-  }).join(", ");
-}
-
-// 입금 기간의 월 회비 합(금액 자동 계산·확인용).
-const duesAmount = (from, to) => monthRange(from, to).reduce((sum, month) => sum + rateFor(month), 0);
-
-// 장부 시작월부터 내년 12월까지.
-function duesMonthOptions(selected, blank = "", short = false) {
-  const end = `${Number(today().slice(0, 4)) + 1}-12`;
-  const options = [];
-  for (let month = DUES_START; month <= end; month = shiftMonth(month, 1)) {
-    options.push(`<option value="${month}"${month === selected ? " selected" : ""}>${short ? month.slice(2, 4) : month.slice(0, 4)}년 ${Number(month.slice(5))}월</option>`);
-  }
-  return (blank ? `<option value=""${selected ? "" : " selected"}>${blank}</option>` : "") + options.join("");
-}
-
-function shiftMonth(month, delta) {
-  const n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 + delta;
-  return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
-}
-
-const ledgerLoadError = '<p class="meta">회비 장부를 불러오지 못했습니다. 새로고침해도 같으면 회비·코트 예약 SQL이 적용됐는지 확인하세요.</p>';
-
-function duesPaymentFields(payment = {}) {
-  const from = payment.from_month ? monthOf(payment.from_month) : DUES_START;
-  const to = payment.to_month ? monthOf(payment.to_month) : from;
-  return `<label class="field">입금일<input type="date" name="paid_on" value="${escapeHtml(payment.paid_on ?? today())}" required></label>
-    <label class="field">시작월<select name="from_month">${duesMonthOptions(from)}</select></label>
-    <label class="field">끝월<select name="to_month">${duesMonthOptions(to)}</select></label>
-    <label class="field">금액(원)<input type="number" name="amount" data-dues-amount min="0" max="10000000" step="1000" inputmode="numeric" value="${payment.amount ?? ""}" required></label>
-    <label class="field dues-note">메모<input name="note" maxlength="200" value="${escapeHtml(payment.note ?? "")}"></label>`;
-}
-
-function duesPaymentRow(payment) {
-  const id = escapeHtml(payment.id);
-  const from = monthOf(payment.from_month);
-  const to = monthOf(payment.to_month);
-  const label = `${nickname(payment.player_id)} ${payment.paid_on} 입금`;
-  const months = monthRange(from, to).length;
-  const extra = [paymentMismatch(payment) ? `금액 확인 · ${months}개월분은 ${won(duesAmount(from, to))}` : "", payment.note ? escapeHtml(payment.note) : ""].filter(Boolean).join(" · ");
-  return `<li class="dues-payment"><div class="dues-payment-main">
-      <p class="dues-payment-who"><strong>${escapeHtml(nickname(payment.player_id))}</strong> <span class="meta">${escapeHtml(payment.paid_on)}</span></p>
-      <p class="dues-payment-sum">${escapeHtml(monthsText(monthRange(from, to)))} · ${won(payment.amount)}</p>
-      ${extra ? `<p class="meta dues-payment-extra">${extra}</p>` : ""}</div>
-    <details class="ball-entry-edit"><summary aria-label="${escapeHtml(label)} 수정">수정</summary>
-      <form class="dues-form" data-action="dues-payment-edit" data-id="${id}" data-player="${escapeHtml(payment.player_id)}">${duesPaymentFields(payment)}
-        <div class="ball-entry-buttons"><button>수정 저장</button>
-        <button type="button" class="secondary ball-entry-delete" data-click="delete-dues-payment" data-id="${id}" aria-label="${escapeHtml(label)} 삭제">삭제</button></div>
-      </form></details></li>`;
-}
-
-function monthRange(from, to) {
-  const months = [];
-  for (let month = from; month <= to; month = shiftMonth(month, 1)) months.push(month);
-  return months;
-}
-
-function duesRowItem(row) {
-  const id = escapeHtml(row.player_id);
-  const owed = [...row.carriedMonths, ...row.unpaidMonths];
-  const state = owed.length
-    ? `<span class="dues-owed">${escapeHtml(monthsText(owed))} ${won(row.unpaidAmount)}</span>${row.carriedMonths.length ? '<span class="badge">이월</span>' : ""}`
-    : `<span class="meta">완납 · ${row.paidMonths.length}/${row.dueMonths.length} 입금</span>`;
-  const suggestion = suggestPayment(row) ?? { from_month: `${quarterMonths(duesQuarter)[0]}-01` };
-  const last = [...ledger.duesPayments].sort((a, b) => b.paid_on.localeCompare(a.paid_on) || b.created_at.localeCompare(a.created_at)).find(payment => payment.player_id === row.player_id);
-  const lastLine = last ? `${escapeHtml(last.paid_on)} 입금 · ${escapeHtml(monthsText(monthRange(monthOf(last.from_month), monthOf(last.to_month))))} ${won(last.amount)}` : "입금 기록 없음";
-  return `<li><details class="dues-row" id="dues-row-${id}" data-player-group><summary><span class="dues-name">${escapeHtml(row.nickname)}</span>
-      <span class="dues-state">${state}</span><span class="dues-chevron" aria-hidden="true"></span></summary>
-      <p class="meta dues-last">최근 ${lastLine}</p>
-      <form class="dues-form" data-action="dues-payment" data-player="${id}">${duesPaymentFields(suggestion)}
-        <div class="ball-entry-buttons"><button>입금 추가</button></div></form></details></li>`;
-}
-
-function duesPanel() {
-  if (!ledger) return `<section class="panel" id="dues">${ledgerLoadError}</section>`;
-  const { duesMembers } = ledger;
-  // 입금일 최근 순, 같은 날은 늦게 만든 것부터.
-  const duesPayments = [...ledger.duesPayments].sort((a, b) => b.paid_on.localeCompare(a.paid_on) || b.created_at.localeCompare(a.created_at));
-  const rows = duesRows({ members: duesMembers, payments: duesPayments, players: data.players, quarter: duesQuarter });
-  const summary = quarterSummary(rows);
-  const [year, quarterNumber] = [duesQuarter.slice(0, 4), duesQuarter.slice(6)];
-  const first = quarterOf(DUES_START);
-  const last = shiftQuarter(quarterOf(today().slice(0, 7)), 4);
-  const nav = `<div class="dues-nav"><button type="button" class="secondary" data-click="dues-quarter" data-delta="-1" aria-label="이전 분기"${duesQuarter <= first ? " disabled" : ""}>‹</button>
-      <h3 id="dues-quarter-title" aria-live="polite">${year}년 ${quarterNumber}분기</h3>
-      <button type="button" class="secondary" data-click="dues-quarter" data-delta="1" aria-label="다음 분기"${duesQuarter >= last ? " disabled" : ""}>›</button></div>`;
-  const list = rows.length ? `<ul class="list dues-list">${rows.map(duesRowItem).join("")}</ul>` : '<p class="meta">이 분기에 회비를 낼 클럽원이 없습니다. 선수 메뉴의 [관리]에서 회비 시작월을 정하세요.</p>';
-  const payments = duesPayments.length ? `<details class="ball-purchases"><summary>입금 기록 ${duesPayments.length}건</summary>
-    <ul class="list ball-entries">${duesPayments.map(duesPaymentRow).join("")}</ul></details>` : "";
-  return `<section class="panel stack" id="dues">${nav}
-    <p class="dues-summary"><strong>완납 ${summary.paidCount}/${summary.total}명</strong> · 받음 <span class="nowrap">${won(summary.received)}</span> · 남음 <span class="nowrap">${won(summary.remaining)}</span></p>
-    ${list}${payments}</section>`;
-}
+const ledgerLoadError = '<p class="meta">코트 예약 장부를 불러오지 못했습니다. 새로고침해도 같으면 코트 예약 SQL이 적용됐는지 확인하세요.</p>';
 
 // ───────── 코트 예약 ─────────
 const courtFieldNames = { account_id: "계정", play_date: "이용일", starts_at: "시작", ends_at: "끝", court: "코트", amount: "금액", status: "상태", applied_on: "신청일" };
@@ -949,8 +838,8 @@ function courtRow(booking) {
       <summary><strong class="court-title">${escapeHtml(shortDay(booking.play_date))} ${courtTime(booking)} · ${booking.court}번 코트</strong>
         <span class="court-sub meta">${detail}${flag === "reason" ? ` <span class="badge">${courtFlags.reason}</span>` : ""}</span>
         ${quick ? `<button type="button" class="secondary court-quick" data-click="court-mark" data-id="${id}" data-field="${quick[0]}">${quick[1]}</button>` : ""}
-        <span class="dues-chevron" aria-hidden="true"></span></summary>
-      <form class="dues-form court-form" data-action="court-booking-edit" data-id="${id}">${courtFields(booking)}
+        <span class="row-chevron" aria-hidden="true"></span></summary>
+      <form class="court-form" data-action="court-booking-edit" data-id="${id}">${courtFields(booking)}
         <div class="ball-entry-buttons"><button>수정 저장</button>
         <button type="button" class="secondary ball-entry-delete" data-click="delete-court-booking" data-id="${id}">삭제</button></div></form></details></li>`;
 }
@@ -994,7 +883,7 @@ function courtsPanel() {
     .sort((a, b) => a.play_date.localeCompare(b.play_date) || String(a.starts_at).localeCompare(String(b.starts_at)) || a.court - b.court);
   const summary = monthSummary(ledger.courtBookings, month, ledger.courtAccounts);
   const figures = value => [["보낸 돈", value.sent], ["돌려받은 돈", value.returned], ["돌려받을 돈", value.toReturn], ["클럽 부담", value.clubCost]];
-  const nav = `<div class="dues-nav"><button type="button" class="secondary" data-click="court-month" data-delta="-1" aria-label="이전 달">‹</button>
+  const nav = `<div class="month-nav"><button type="button" class="secondary" data-click="court-month" data-delta="-1" aria-label="이전 달">‹</button>
       <h3 aria-live="polite">${month.slice(0, 4)}년 ${Number(month.slice(5))}월</h3>
       <button type="button" class="secondary" data-click="court-month" data-delta="1" aria-label="다음 달">›</button></div>`;
   const byAccount = summary.byAccount.length ? `<details class="ball-purchases" id="court-by-account" data-player-group><summary>클럽 명칭별 합계</summary>
@@ -1007,7 +896,7 @@ function courtsPanel() {
       <button type="button" class="${courtTool === "add" ? "" : "secondary"}" data-click="court-tool" data-tool="add" aria-expanded="${courtTool === "add"}" aria-controls="court-add">예약 추가</button>
       <button type="button" class="${courtTool === "import" ? "" : "secondary"}" data-click="court-tool" data-tool="import" aria-expanded="${courtTool === "import"}" aria-controls="court-import">AI로 한꺼번에 등록</button>
     </div>
-    ${courtTool === "add" ? `<form class="dues-form court-form court-tool-panel" id="court-add" data-action="court-booking">${courtFields()}
+    ${courtTool === "add" ? `<form class="court-form court-tool-panel" id="court-add" data-action="court-booking">${courtFields()}
       <div class="ball-entry-buttons"><button>예약 추가</button></div></form>` : ""}
     ${courtTool === "import" ? `<div class="stack court-import court-tool-panel" id="court-import">
       <p class="meta">요청문을 AI에 붙이고 계정별 예약 내역 캡처를 첨부한 뒤, 답으로 받은 표를 아래에 붙여넣으세요.</p>
@@ -1020,23 +909,9 @@ function courtsPanel() {
 
 function clubPanel() {
   const tabs = clubTabs.map(([key, label]) => `<button type="button" data-club-tab="${key}" aria-pressed="${key === clubTab}">${label}</button>`).join("");
-  const body = { dues: duesPanel, courts: courtsPanel, ball: ballStockPanel }[clubTab]();
+  const body = { courts: courtsPanel, ball: ballStockPanel }[clubTab]();
   return `<div class="meeting-tabs club-tabs" role="group" aria-label="클럽 운영 화면">${tabs}</div>
     <div class="meeting-tab-body stack">${body}</div>`;
-}
-
-// 선수 [관리] 패널: 회비 시작월·마지막 월. 비우면 회비 대상이 아니다.
-function duesMemberSection(player) {
-  if (!ledger) return "";
-  const id = escapeHtml(player.id);
-  const member = ledger.duesMembers.find(item => item.player_id === player.id);
-  return `<section class="dues-member" aria-labelledby="dues-member-${id}"><h3 id="dues-member-${id}">회비</h3>
-    <form class="dues-member-form" data-action="dues-member" data-id="${id}">
-      <label class="field">시작월<select name="dues_from">${duesMonthOptions(member ? monthOf(member.dues_from) : "", "대상 아님", true)}</select></label>
-      <label class="field">종료월<select name="dues_until">${duesMonthOptions(member?.dues_until ? monthOf(member.dues_until) : "", "계속", true)}</select></label>
-      <p class="meta dues-member-note">가입한 달은 면제라 다음 달을 고르세요.</p>
-      <div class="ball-entry-buttons"><button>저장</button></div>
-    </form></section>`;
 }
 
 function meetingLabel(meeting) {
@@ -2199,7 +2074,7 @@ function playerListItem(player) {
         <button>메모 저장</button>
       </form>
       <div class="player-actions">${kindButton}${archiveButton}</div>
-      ${isMember ? duesMemberSection(player) + tennistownSection(player) : ""}
+      ${isMember ? tennistownSection(player) : ""}
     </div></details></li>`;
 }
 
@@ -3154,9 +3029,7 @@ window.visualViewport?.addEventListener("resize", () => {
   else if (keyboardShrunk && height >= keyboardBaseline - 60) setKeyboardOpen(false);
 });
 
-// 입금 폼: 시작월·끝월을 바꾸면 금액을 다시 계산한다. 금액을 직접 고친 뒤에는 바꾸지 않는다.
 root.addEventListener("input", event => {
-  if (event.target.matches?.("[data-dues-amount]")) event.target.dataset.touched = "1";
   if (event.target.matches?.('.court-form input[name="refund_amount"]')) event.target.dataset.touched = "1";
   if (event.target.id === "court-import-text") courtImport = { ...(courtImport ?? { reimburseNew: true }), text: event.target.value };
 });
@@ -3174,13 +3047,6 @@ root.addEventListener("change", event => {
   const refund = canceled_on.value ? refundFor({ amount: Number(amount.value), play_date: play_date.value, canceled_on: canceled_on.value, applied_on: applied_on.value || null, reason: cancel_reason.value }) : null;
   if (refund && Number.isFinite(refund.refund)) refund_amount.value = refund.refund;
   else if (event.target !== status) refund_amount.value = "";
-});
-root.addEventListener("change", event => {
-  if (!event.target.matches?.('.dues-form select[name="from_month"], .dues-form select[name="to_month"]')) return;
-  const form = event.target.form;
-  const amount = form.elements.amount;
-  const [from, to] = [form.elements.from_month.value, form.elements.to_month.value];
-  if (amount.dataset.touched !== "1" && from && to && from <= to) amount.value = duesAmount(from, to);
 });
 
 root.addEventListener("close", event => {
@@ -3336,30 +3202,6 @@ root.addEventListener("submit", event => {
       if (action === "ball-purchase") await post("ball_purchases", entry);
       else await update("ball_purchases", id, entry);
     }
-    if (action === "dues-payment" || action === "dues-payment-edit") {
-      const from = text("from_month");
-      const to = text("to_month");
-      const amount = Number(text("amount"));
-      if (!from || !to || from > to) throw new Error("시작월이 끝월보다 늦을 수 없습니다.");
-      if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) throw new Error("금액을 확인하세요.");
-      const payment = { paid_on: text("paid_on"), amount, from_month: from + "-01", to_month: to + "-01", note: text("note") };
-      if (action === "dues-payment") await post("dues_payments", { ...payment, player_id: event.target.dataset.player });
-      else {
-        const before = ledger?.duesPayments.find(item => item.id === id);
-        if (!before) throw new Error("기록이 변경되었습니다. 새로고침하고 다시 시도하세요.");
-        await update("dues_payments", id, payment, unchangedResult(before));
-      }
-    }
-    if (action === "dues-member") {
-      const from = text("dues_from");
-      const until = text("dues_until");
-      if (from && until && until < from) throw new Error("마지막 월이 시작월보다 빠릅니다.");
-      if (!from) await rest("dues_members", "?player_id=eq." + encodeURIComponent(id), { method: "DELETE" });
-      else await rest("dues_members", "?on_conflict=player_id", {
-        method: "POST", prefer: "resolution=merge-duplicates,return=representation",
-        body: { player_id: id, dues_from: from + "-01", dues_until: until ? until + "-01" : null }
-      });
-    }
     if (action === "court-booking" || action === "court-booking-edit") {
       const editing = action === "court-booking-edit";
       const before = editing ? ledger?.courtBookings.find(item => item.id === id) : null;
@@ -3461,7 +3303,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "dues-payment" ? "입금을 기록했습니다." : action === "dues-payment-edit" ? "입금 기록을 수정했습니다." : action === "dues-member" ? "회비 시작월을 저장했습니다." : action === "court-booking" ? "예약을 추가했습니다." : action === "court-booking-edit" ? "예약을 수정했습니다." : action === "court-account" ? "계정을 추가했습니다." : action === "court-account-edit" ? "클럽 명칭을 바꿨습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "court-booking" ? "예약을 추가했습니다." : action === "court-booking-edit" ? "예약을 수정했습니다." : action === "court-account" ? "계정을 추가했습니다." : action === "court-account-edit" ? "클럽 명칭을 바꿨습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
 });
 
 function goAdminMenu(key) {
@@ -3713,14 +3555,6 @@ root.addEventListener("click", event => {
     return;
   }
 
-  if (click === "dues-quarter") {
-    duesQuarter = shiftQuarter(duesQuarter, Number(button.dataset.delta));
-    render();
-    const same = root.querySelector(`[data-click="dues-quarter"][data-delta="${button.dataset.delta}"]`);
-    (same && !same.disabled ? same : root.querySelector('[data-click="dues-quarter"]:not(:disabled)'))?.focus();
-    return;
-  }
-
   if (click === "court-month") {
     const [year, month] = courtMonth.split("-").map(Number);
     const next = new Date(Date.UTC(year, month - 1 + Number(button.dataset.delta), 1)).toISOString().slice(0, 7);
@@ -3809,16 +3643,6 @@ root.addEventListener("click", event => {
       await update("court_accounts", id, { archived: !account.archived }, unchangedResult(account));
       await load();
     }, account.archived ? "계정을 복구했습니다." : "계정을 보관했습니다.");
-    return;
-  }
-
-  if (click === "delete-dues-payment") {
-    const payment = ledger?.duesPayments.find(item => item.id === id);
-    if (!admin || !payment || !window.confirm(`${nickname(payment.player_id)} ${payment.paid_on} ${won(payment.amount)} 입금 기록을 삭제할까요?`)) return;
-    run(button, async () => {
-      await remove("dues_payments", id, unchangedResult(payment));
-      await load();
-    }, "입금 기록을 삭제했습니다.");
     return;
   }
 

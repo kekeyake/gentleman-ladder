@@ -1248,44 +1248,14 @@ button.cal-cell.is-selected::after { background: #fff; }
 .tt-pairs h3 { margin: 0 0 4px; }
 .tt-pairs > .meta { margin: 0 0 8px; }
 
-/* ───────── 클럽 운영: 회비 ───────── */
+/* ───────── 클럽 운영 공통 ───────── */
 .club-tabs { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
 .nowrap { white-space: nowrap; }
-.dues-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
-.dues-nav h3 { margin: 0; text-align: center; }
-.dues-nav button { min-height: 44px; padding: 0; font-size: 1.25rem; line-height: 1; }
-.dues-summary { margin: 0; font-variant-numeric: tabular-nums; }
-.dues-list > li { padding: 0; }
-.dues-row { border-radius: 8px; }
-.dues-row[open] { padding-bottom: 10px; background: var(--canvas); }
-.dues-row > summary {
-  display: flex; align-items: center; gap: 6px 10px;
-  min-height: 44px; padding: 6px 8px 6px 0; list-style: none; cursor: pointer;
-}
-.dues-row[open] > summary { padding-left: 10px; }
-.dues-row > summary::-webkit-details-marker { display: none; }
-.dues-name { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
-.dues-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.dues-owed { white-space: nowrap; font-weight: 700; }
-.dues-chevron { flex: none; width: 8px; height: 8px; margin-inline: 4px 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
-.dues-row[open] .dues-chevron { transform: rotate(-135deg) translate(-2px, -2px); }
-.dues-row > .dues-last { margin: 0 10px 8px; }
-.dues-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 12px; border-radius: 8px; background: var(--canvas); }
-.dues-row .dues-form { padding: 0 10px; }
-.dues-form .dues-note { grid-column: 1 / -1; }
-.dues-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; }
-.dues-payment p { margin: 0; }
-.dues-payment-sum { font-variant-numeric: tabular-nums; }
-.dues-payment-extra { margin-top: 2px; }
-.dues-payment .ball-entry-edit[open] { grid-column: 1 / -1; }
-.dues-member h3 { margin: 4px 0 8px; font-size: .95rem; }
-.dues-member-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; }
-.dues-member-form .field { min-width: 0; }
-.dues-member-note { grid-column: 1 / -1; margin: 0; }
-@media (max-width: 620px) {
-  .dues-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .dues-form > .field:first-child, .dues-form > .field:nth-child(4) { grid-column: 1 / -1; }
-}
+.month-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
+.month-nav h3 { margin: 0; text-align: center; }
+.month-nav button { min-height: 44px; padding: 0; font-size: 1.25rem; line-height: 1; }
+.row-chevron { flex: none; width: 8px; height: 8px; margin-inline: 4px 2px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; }
+.court-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 12px; border-radius: 8px; background: var(--canvas); }
 
 /* ───────── 클럽 운영: 코트 예약 ───────── */
 .court-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 0; }
@@ -1309,7 +1279,7 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-title { grid-area: title; min-width: 0; }
 .court-sub { grid-area: sub; min-width: 0; overflow-wrap: anywhere; }
 .court-quick { grid-area: btn; min-height: 36px; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
-.court-row > summary .dues-chevron { grid-area: chev; }
+.court-row > summary .row-chevron { grid-area: chev; }
 .court-item.is-canceled .court-title { color: var(--muted); font-weight: 600; }
 .court-form .court-wide, .court-cancel.court-wide { grid-column: 1 / -1; }
 .court-cancel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -1321,7 +1291,7 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) auto; }
 @media (max-width: 620px) {
   .court-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .court-form > .field:first-child, .court-form > .field:nth-child(4) { grid-column: auto; }
+  .court-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .court-form > .court-wide { grid-column: 1 / -1; }
   .court-cancel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .court-account-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
