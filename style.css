@@ -917,7 +917,8 @@ body:has(.admin-nav) main { padding-top: 20px; }
   padding: 0; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--paper);
 }
 .public-sheet::backdrop { background: rgba(10, 12, 10, .45); }
-.sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; background: var(--paper); border-bottom: 1px solid var(--line); }
+/* 시트 안 고정 머리는 안쪽 탭의 눌림(z-index 1)·초점(z-index 2)보다 위에 둔다(.profile-sticky와 같은 3). */
+.sheet-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .sheet-head h2 { margin: 0; font-size: 1.15rem; }
 .sheet-head h2:focus { outline: none; }
 .sheet-body { padding: 8px 16px 18px; }
