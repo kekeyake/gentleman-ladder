@@ -1795,7 +1795,7 @@ function recommendedPairs(players, tier) {
       return `<li><span class="pair-rank">${index + 1}</span>
         <div class="pair-main"><strong>${side ? side.label : ids.map(id => escapeHtml(nameOf(id))).join(" · ")}</strong>
           <span class="meta">${[history, side?.reason].filter(Boolean).join(" · ")}</span></div>
-        <div class="pair-record"><strong>${pair?.decided ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
+        <div class="pair-record"><strong>${pair?.decided >= pairMinGames ? `${pair.rate}%` : "—"}</strong><span class="meta">평균 ${average}</span></div></li>`;
     }).join("")}</ol>`;
 }
 
