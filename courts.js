@@ -74,7 +74,7 @@ export function parseBookingTable(text, accounts) {
     if (cells.length < BOOKING_HEADER.length) return fail("칸이 부족합니다");
     const [holder, label, no, play_date, s, e, c, a, st, applied] = cells;
     // 예약자 이름이 있으면 그 이름으로 계정을 정하고 AI가 적은 계정은 확인용으로만 본다.
-    // 예약자 칸이 비면 계정 칸을 쓴다(예약자 이름을 아직 안 넣은 계정용).
+    // 예약자 칸이 비면 계정 칸을 쓰되, 예약자 이름(holder_name)이 없는 계정에만 허용한다.
     let account_id;
     if (holder) {
       const owners = byHolder.get(nameKey(holder)) ?? [];
@@ -83,8 +83,10 @@ export function parseBookingTable(text, accounts) {
       if (label && label !== owners[0].label.trim()) return fail(`예약자 불일치(${label} ↔ 예약자 계정 ${owners[0].label})`);
       account_id = owners[0].id;
     } else {
-      account_id = byLabel.get(label)?.id;
-      if (!account_id) return fail(label ? `모르는 계정입니다(${label})` : "예약자와 계정이 모두 비었습니다");
+      const account = byLabel.get(label);
+      if (!account) return fail(label ? `모르는 계정입니다(${label})` : "예약자와 계정이 모두 비었습니다");
+      if (nameKey(account.holder_name)) return fail(`예약자 이름이 없습니다(${account.label}은 예약자 확인 계정)`);
+      account_id = account.id;
     }
     if (!validDate(play_date) || (applied && !validDate(applied))) return fail("날짜는 YYYY-MM-DD로 적어야 합니다");
     const starts_at = hourOf(s);

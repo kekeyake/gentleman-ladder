@@ -95,12 +95,22 @@ test("AI가 적은 계정이 예약자의 계정과 다르면 오류", () => {
   assert.match(parseBookingTable(tsv.replace("클럽A", "없는클럽"), accounts).errors[0].reason, /예약자 불일치\(없는클럽/);
 });
 
-test("대응표에 없는 예약자는 오류, 예약자가 비면 계정 칸을 쓴다(예약자 이름이 없는 계정용)", () => {
+test("대응표에 없는 예약자는 오류", () => {
   assert.match(parseBookingTable(tsv.replace("홍길동", "박모름"), accounts).errors[0].reason, /대응표에 없는 예약자입니다\(박모름\)/);
+  assert.match(parseBookingTable(tsv.replace("홍길동", "").replace("클럽A", ""), accounts).errors[0].reason, /예약자와 계정이 모두 비었습니다/);
+  assert.match(parseBookingTable(tsv.replace("홍길동", "").replace("클럽A", "클럽X"), accounts).errors[0].reason, /모르는 계정/);
+});
+
+test("예약자가 비면 예약자 이름이 없는 계정에만 계정 칸을 쓴다", () => {
   const blank = tsv.replace("홍길동", "");
-  assert.equal(parseBookingTable(blank, accounts).rows[0].account_id, "acc-a");
-  assert.match(parseBookingTable(blank.replace("클럽A", ""), accounts).errors[0].reason, /예약자/);
-  assert.match(parseBookingTable(blank.replace("클럽A", "클럽X"), accounts).errors[0].reason, /계정/);
+  const noHolder = parseBookingTable(blank.replace("클럽A", "팀클럽"), accounts);
+  assert.deepEqual(noHolder.errors, []);
+  assert.equal(noHolder.rows[0].account_id, "acc-t");
+  const withHolder = parseBookingTable(blank, accounts);
+  assert.equal(withHolder.rows.length, 0);
+  assert.equal(withHolder.errors[0].reason, "예약자 이름이 없습니다(클럽A은 예약자 확인 계정)");
+  const emptyString = accounts.map((a) => (a.holder_name === null ? { ...a, holder_name: "" } : a));
+  assert.equal(parseBookingTable(blank.replace("클럽A", "팀클럽"), emptyString).rows[0].account_id, "acc-t");
 });
 
 test("예약자 이름이 같은 계정이 둘 이상이면 오류", () => {
