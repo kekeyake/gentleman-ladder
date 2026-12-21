@@ -1286,3 +1286,46 @@ button.cal-cell.is-selected::after { background: #fff; }
   .dues-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .dues-form > .field:first-child, .dues-form > .field:nth-child(4) { grid-column: 1 / -1; }
 }
+
+/* ───────── 클럽 운영: 코트 예약 ───────── */
+.court-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 0; }
+.stack > .court-list { margin-top: 12px; }
+.court-summary > div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.court-summary dt { color: var(--muted); font-size: .8rem; }
+.court-summary dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.court-tools { display: flex; gap: 8px; }
+.court-tools > button { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
+.court-tool-panel { margin-top: 12px; }
+.court-row > summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title title chev" "sub btn chev";
+  align-items: center; gap: 2px 8px; min-height: 44px; padding: 4px 0; list-style: none; cursor: pointer;
+}
+.court-row > summary::-webkit-details-marker { display: none; }
+.court-list > li { padding: 0; }
+.court-item { border-radius: 8px; }
+.court-item:has(.court-row[open]) { background: var(--canvas); }
+.court-item:has(.court-row[open]) > .court-row > summary { padding-inline: 10px; }
+.court-item:has(.court-row[open]) .court-form { margin: 0 10px 10px; padding: 0; }
+.court-title { grid-area: title; min-width: 0; }
+.court-sub { grid-area: sub; min-width: 0; overflow-wrap: anywhere; }
+.court-quick { grid-area: btn; min-height: 36px; padding-inline: 12px; font-size: .875rem; white-space: nowrap; }
+.court-row > summary .dues-chevron { grid-area: chev; }
+.court-item.is-canceled .court-title { color: var(--muted); font-weight: 600; }
+.court-form .court-wide, .court-cancel.court-wide { grid-column: 1 / -1; }
+.court-cancel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.court-cancel[hidden] { display: none; }
+.court-import textarea { width: 100%; min-height: 8em; }
+.court-preview h4 { margin: 4px 0; font-size: .9rem; }
+.court-errors { color: var(--error-ink); }
+.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; }
+.court-account-add { margin-top: 8px; grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 620px) {
+  .court-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .court-form > .field:first-child, .court-form > .field:nth-child(4) { grid-column: auto; }
+  .court-form > .court-wide { grid-column: 1 / -1; }
+  .court-cancel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .court-account-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .court-account-form .field { grid-column: 1 / -1; }
+  .court-account-add .field { grid-column: 1 / -1; }
+}
+.court-preview .chip { height: auto; min-height: 40px; padding-block: 8px; line-height: 1.35; }

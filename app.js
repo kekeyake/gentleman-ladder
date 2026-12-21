@@ -1,6 +1,7 @@
 import { calculateRatingDetails, matchStakes, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v12";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=2";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
+import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary } from "./courts.js?v=1";
 import { DUES_START, monthOf, quarterMonths, quarterOf, shiftQuarter, duesRows, quarterSummary, suggestPayment, paymentMismatch, rateFor } from "./dues.js?v=1";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
@@ -80,9 +81,15 @@ let balls = null;
 let ledger = null;
 const clubTabs = [
   ["dues", "회비"],
+  ["courts", "코트 예약"],
   ["ball", "공"]
 ];
 let clubTab = "dues";
+let courtMonth = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format().slice(0, 7);
+// AI 붙여넣기 등록: 붙여넣은 글, 미리보기 결과, "새 예약은 보낸 것으로" 선택.
+let courtImport = null;
+// 펼쳐 둔 도구: "add"(예약 추가), "import"(AI 등록), 없으면 null.
+let courtTool = null;
 let duesQuarter = quarterOf(monthOf(new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format()));
 let tennistown = null;
 // 출전 확인에서 고른 대회일·대회 종류·등급·결과 탭, 접힌 칸의 펼침 상태. 대회일이 null이면 오늘이다.
@@ -515,11 +522,13 @@ async function load() {
 async function loadLedger() {
   if (!admin) return null;
   try {
-    const [duesMembers, duesPayments] = await Promise.all([
+    const [duesMembers, duesPayments, courtAccounts, courtBookings] = await Promise.all([
       rest("dues_members", "?select=*&order=player_id.asc&limit=1000"),
-      adminRecords("dues_payments", "paid_on.desc,created_at.desc")
+      adminRecords("dues_payments", "paid_on.desc,created_at.desc"),
+      adminRecords("court_accounts", "sort_order.asc,created_at.asc"),
+      adminRecords("court_bookings", "play_date.asc,starts_at.asc")
     ]);
-    return { duesMembers, duesPayments };
+    return { duesMembers, duesPayments, courtAccounts, courtBookings };
   } catch {
     return null;
   }
@@ -884,9 +893,134 @@ function duesPanel() {
     ${list}${payments}</section>`;
 }
 
+// ───────── 코트 예약 ─────────
+const courtFieldNames = { account_id: "계정", play_date: "이용일", starts_at: "시작", ends_at: "끝", court: "코트", amount: "금액", status: "상태", applied_on: "신청일" };
+const courtReasons = { rain: "우천", club: "클럽 사정" };
+const courtFlags = { reason: "사유 선택", return: "반환 대기", unpaid: "미지급" };
+const activeCourtAccounts = () => ledger.courtAccounts.filter(account => !account.archived);
+const courtAccountLabel = id => ledger.courtAccounts.find(account => account.id === id)?.label ?? "알 수 없는 계정";
+const courtHour = time => Number(String(time).slice(0, 2));
+const shortDay = date => { const { month, day, weekday } = dateParts(date); return `${month}/${day}(${weekday})`; };
+const courtTime = booking => `${courtHour(booking.starts_at)}~${courtHour(booking.ends_at)}시`;
+
+function courtHourOptions(selected) {
+  const hours = [...new Set([...Array.from({ length: 18 }, (_, i) => i + 6), selected].filter(Number.isFinite))].sort((a, b) => a - b);
+  return hours.map(hour => `<option value="${hour}"${hour === selected ? " selected" : ""}>${hour}시</option>`).join("");
+}
+
+function courtFields(booking = {}) {
+  const canceled = booking.status === "canceled";
+  const accounts = ledger.courtAccounts.filter(account => !account.archived || account.id === booking.account_id);
+  const start = booking.starts_at ? courtHour(booking.starts_at) : 20;
+  const end = booking.ends_at ? courtHour(booking.ends_at) : 22;
+  const day = value => escapeHtml(value ?? "");
+  return `<label class="field court-wide">계정<select name="account_id">${accounts.map(account =>
+      `<option value="${escapeHtml(account.id)}"${account.id === booking.account_id ? " selected" : ""}>${escapeHtml(account.label)}</option>`).join("")}</select></label>
+    <label class="field">예약번호<input name="booking_no" maxlength="30" value="${day(booking.booking_no)}" inputmode="numeric"></label>
+    <label class="field">이용일<input type="date" name="play_date" value="${day(booking.play_date ?? today())}" required></label>
+    <label class="field">시작<select name="starts_at">${courtHourOptions(start)}</select></label>
+    <label class="field">끝<select name="ends_at">${courtHourOptions(end)}</select></label>
+    <label class="field">코트(번)<input type="number" name="court" min="1" max="20" inputmode="numeric" value="${booking.court ?? ""}" required></label>
+    <label class="field">금액(원)<input type="number" name="amount" min="0" max="10000000" step="500" inputmode="numeric" value="${booking.amount ?? ""}" required></label>
+    <label class="field">신청일<input type="date" name="applied_on" value="${day(booking.applied_on ?? (booking.id ? "" : today()))}"></label>
+    <label class="field">지급일<input type="date" name="reimbursed_on" value="${day(booking.reimbursed_on ?? (booking.id ? "" : today()))}"></label>
+    <label class="field">상태<select name="status"><option value="paid"${canceled ? "" : " selected"}>결제완료</option><option value="canceled"${canceled ? " selected" : ""}>예약취소</option></select></label>
+    <label class="field court-wide">메모<input name="note" maxlength="200" value="${day(booking.note)}"></label>
+    <div class="court-cancel court-wide"${canceled ? "" : " hidden"}>
+      <label class="field">취소일<input type="date" name="canceled_on" value="${day(booking.canceled_on)}"></label>
+      <label class="field">사유<select name="cancel_reason"><option value="">선택 안 함</option>${Object.entries(courtReasons).map(([value, label]) =>
+        `<option value="${value}"${booking.cancel_reason === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label class="field">환불액(원)<input type="number" name="refund_amount" min="0" step="10" inputmode="numeric" value="${booking.refund_amount ?? ""}"></label>
+      <label class="field">반환일<input type="date" name="returned_on" value="${day(booking.returned_on)}"></label>
+    </div>`;
+}
+
+function courtRow(booking) {
+  const id = escapeHtml(booking.id);
+  const flag = bookingFlag(booking);
+  const canceled = booking.status === "canceled";
+  const returned = booking.returned_on ? ` · <span class="nowrap">반환 ${dateParts(booking.returned_on).month}/${dateParts(booking.returned_on).day}</span>` : "";
+  const detail = canceled
+    ? [courtAccountLabel(booking.account_id), `취소${booking.cancel_reason ? `(${courtReasons[booking.cancel_reason]})` : ""}`,
+      booking.refund_amount != null ? `환불 ${won(booking.refund_amount)}` : ""].filter(Boolean).map(text => `<span class="nowrap">${escapeHtml(text)}</span>`).join(" · ") + returned
+    : escapeHtml(`${courtAccountLabel(booking.account_id)} · ${won(booking.amount)}`);
+  const quick = flag === "return" ? ["returned_on", "반환 받음"] : flag === "unpaid" ? ["reimbursed_on", "보냄"] : null;
+  return `<li class="court-item${canceled ? " is-canceled" : ""}"><details class="court-row" id="court-row-${id}" data-player-group>
+      <summary><strong class="court-title">${escapeHtml(shortDay(booking.play_date))} ${courtTime(booking)} · ${booking.court}번 코트</strong>
+        <span class="court-sub meta">${detail}${flag === "reason" ? ` <span class="badge">${courtFlags.reason}</span>` : ""}</span>
+        ${quick ? `<button type="button" class="secondary court-quick" data-click="court-mark" data-id="${id}" data-field="${quick[0]}">${quick[1]}</button>` : ""}
+        <span class="dues-chevron" aria-hidden="true"></span></summary>
+      <form class="dues-form court-form" data-action="court-booking-edit" data-id="${id}">${courtFields(booking)}
+        <div class="ball-entry-buttons"><button>수정 저장</button>
+        <button type="button" class="secondary ball-entry-delete" data-click="delete-court-booking" data-id="${id}">삭제</button></div></form></details></li>`;
+}
+
+function courtImportPreview() {
+  const preview = courtImport?.preview;
+  if (!preview) return "";
+  const { diff, errors } = preview;
+  const changedNames = [...new Set(diff.changed.flatMap(item => item.fields.map(field => courtFieldNames[field])))].join("·");
+  const line = row => `${shortDay(row.play_date)} ${courtTime(row)} · ${row.court}번 코트 · ${courtAccountLabel(row.account_id)} · ${won(row.amount)}${row.status === "canceled" ? " · 취소" : ""}`;
+  const saveable = diff.added.length + diff.changed.length;
+  return `<div class="court-preview stack" aria-live="polite">
+    <p><strong>새 ${diff.added.length}</strong> · 바뀜 ${diff.changed.length}${changedNames ? `(${escapeHtml(changedNames)})` : ""} · 변화 없음 ${diff.same} · 오류 ${errors.length}</p>
+    ${errors.length ? `<ul class="list court-errors">${errors.map(error => `<li>${error.line}줄 · ${escapeHtml(error.reason)}</li>`).join("")}</ul>
+      <p class="meta">오류가 있는 줄은 저장하지 않고 나머지만 저장합니다.</p>` : ""}
+    ${diff.added.length ? `<h4>새 예약</h4><ul class="list">${diff.added.map(row => `<li>${escapeHtml(line(row))}</li>`).join("")}</ul>` : ""}
+    ${diff.changed.length ? `<h4>바뀐 예약</h4><ul class="list">${diff.changed.map(item => `<li>${escapeHtml(line(item.row))}<span class="meta"> · ${escapeHtml(item.fields.map(field => courtFieldNames[field]).join("·"))} 바뀜</span></li>`).join("")}</ul>` : ""}
+    <label class="chip"><input type="checkbox" data-court-reimburse${courtImport.reimburseNew ? " checked" : ""}>새 예약은 오늘 보낸 것으로 기록</label>
+    <button type="button" data-click="court-import-save"${saveable ? "" : " disabled"}>저장</button></div>`;
+}
+
+function courtAccountsPanel() {
+  const rows = ledger.courtAccounts.map(account => {
+    const id = escapeHtml(account.id);
+    return `<li class="court-account"><form class="court-account-form" data-action="court-account-edit" data-id="${id}">
+        <label class="field">클럽 명칭${account.archived ? " (보관)" : ""}<input name="label" maxlength="40" value="${escapeHtml(account.label)}" required></label>
+        <button>이름 저장</button>
+        <button type="button" class="secondary" data-click="court-account-archive" data-id="${id}">${account.archived ? "복구" : "보관"}</button></form></li>`;
+  }).join("");
+  return `<details class="ball-purchases" id="court-accounts" data-player-group><summary>예약 계정 ${activeCourtAccounts().length}개</summary>
+    <ul class="list">${rows}</ul>
+    <form class="court-account-form court-account-add" data-action="court-account">
+      <label class="field">새 클럽 명칭<input name="label" maxlength="40" required></label><button>추가</button></form>
+    <p class="meta">예약 사이트에 등록한 클럽 명칭을 그대로 씁니다. 실명은 쓰지 마세요.</p></details>`;
+}
+
+function courtsPanel() {
+  if (!ledger) return `<section class="panel" id="courts">${ledgerLoadError}</section>`;
+  const month = courtMonth;
+  const bookings = ledger.courtBookings.filter(booking => booking.play_date.slice(0, 7) === month)
+    .sort((a, b) => a.play_date.localeCompare(b.play_date) || String(a.starts_at).localeCompare(String(b.starts_at)) || a.court - b.court);
+  const summary = monthSummary(ledger.courtBookings, month, ledger.courtAccounts);
+  const figures = value => [["보낸 돈", value.sent], ["돌려받은 돈", value.returned], ["돌려받을 돈", value.toReturn], ["클럽 부담", value.clubCost]];
+  const nav = `<div class="dues-nav"><button type="button" class="secondary" data-click="court-month" data-delta="-1" aria-label="이전 달">‹</button>
+      <h3 aria-live="polite">${month.slice(0, 4)}년 ${Number(month.slice(5))}월</h3>
+      <button type="button" class="secondary" data-click="court-month" data-delta="1" aria-label="다음 달">›</button></div>`;
+  const byAccount = summary.byAccount.length ? `<details class="ball-purchases" id="court-by-account" data-player-group><summary>클럽 명칭별 합계</summary>
+    <ul class="list">${summary.byAccount.map(item => `<li><strong>${escapeHtml(item.label)}</strong>
+      <span class="meta">${figures(item).map(([name, value]) => `${name} ${won(value)}`).join(" · ")}</span></li>`).join("")}</ul></details>` : "";
+  return `<section class="panel stack" id="courts">${nav}
+    <dl class="court-summary">${figures(summary).map(([name, value]) => `<div><dt>${name}</dt><dd>${won(value)}</dd></div>`).join("")}</dl>
+    ${byAccount}
+    <div class="court-tools" role="group" aria-label="예약 등록">
+      <button type="button" class="${courtTool === "add" ? "" : "secondary"}" data-click="court-tool" data-tool="add" aria-expanded="${courtTool === "add"}" aria-controls="court-add">예약 추가</button>
+      <button type="button" class="${courtTool === "import" ? "" : "secondary"}" data-click="court-tool" data-tool="import" aria-expanded="${courtTool === "import"}" aria-controls="court-import">AI로 한꺼번에 등록</button>
+    </div>
+    ${courtTool === "add" ? `<form class="dues-form court-form court-tool-panel" id="court-add" data-action="court-booking">${courtFields()}
+      <div class="ball-entry-buttons"><button>예약 추가</button></div></form>` : ""}
+    ${courtTool === "import" ? `<div class="stack court-import court-tool-panel" id="court-import">
+      <p class="meta">요청문을 AI에 붙이고 계정별 예약 내역 캡처를 첨부한 뒤, 답으로 받은 표를 아래에 붙여넣으세요.</p>
+      <button type="button" class="secondary" data-click="court-copy-prompt">AI 요청문 복사</button>
+      <label class="field">AI가 정리한 표<textarea name="court-text" id="court-import-text" rows="8" placeholder="계정 / 예약번호 / 이용일 / 시작 / 끝 / 코트 / 금액 / 상태 / 신청일">${escapeHtml(courtImport?.text ?? "")}</textarea></label>
+      <button type="button" data-click="court-preview">미리보기</button>${courtImportPreview()}</div>` : ""}
+    ${bookings.length ? `<ul class="list court-list">${bookings.map(courtRow).join("")}</ul>` : '<p class="meta">이 달 예약이 없습니다.</p>'}
+    ${courtAccountsPanel()}</section>`;
+}
+
 function clubPanel() {
   const tabs = clubTabs.map(([key, label]) => `<button type="button" data-club-tab="${key}" aria-pressed="${key === clubTab}">${label}</button>`).join("");
-  const body = { dues: duesPanel, ball: ballStockPanel }[clubTab]();
+  const body = { dues: duesPanel, courts: courtsPanel, ball: ballStockPanel }[clubTab]();
   return `<div class="meeting-tabs club-tabs" role="group" aria-label="클럽 운영 화면">${tabs}</div>
     <div class="meeting-tab-body stack">${body}</div>`;
 }
@@ -3023,6 +3157,23 @@ window.visualViewport?.addEventListener("resize", () => {
 // 입금 폼: 시작월·끝월을 바꾸면 금액을 다시 계산한다. 금액을 직접 고친 뒤에는 바꾸지 않는다.
 root.addEventListener("input", event => {
   if (event.target.matches?.("[data-dues-amount]")) event.target.dataset.touched = "1";
+  if (event.target.matches?.('.court-form input[name="refund_amount"]')) event.target.dataset.touched = "1";
+  if (event.target.id === "court-import-text") courtImport = { ...(courtImport ?? { reimburseNew: true }), text: event.target.value };
+});
+// 예약 폼: 취소 칸은 상태가 예약취소일 때만 보이고, 환불액은 사유·취소일을 바꿀 때 규정대로 다시 채운다(직접 고친 뒤에는 그대로).
+root.addEventListener("change", event => {
+  if (event.target.matches?.("[data-court-reimburse]")) { courtImport = { ...courtImport, reimburseNew: event.target.checked }; return; }
+  const form = event.target.closest?.(".court-form");
+  if (!form) return;
+  const { status, canceled_on, cancel_reason, refund_amount, amount, play_date, applied_on } = form.elements;
+  if (event.target === status) {
+    form.querySelector(".court-cancel").hidden = status.value !== "canceled";
+    if (status.value === "canceled" && !canceled_on.value) canceled_on.value = today();
+  }
+  if (status.value !== "canceled" || refund_amount.dataset.touched === "1" || event.target === refund_amount) return;
+  const refund = canceled_on.value ? refundFor({ amount: Number(amount.value), play_date: play_date.value, canceled_on: canceled_on.value, applied_on: applied_on.value || null, reason: cancel_reason.value }) : null;
+  if (refund && Number.isFinite(refund.refund)) refund_amount.value = refund.refund;
+  else if (event.target !== status) refund_amount.value = "";
 });
 root.addEventListener("change", event => {
   if (!event.target.matches?.('.dues-form select[name="from_month"], .dues-form select[name="to_month"]')) return;
@@ -3209,6 +3360,44 @@ root.addEventListener("submit", event => {
         body: { player_id: id, dues_from: from + "-01", dues_until: until ? until + "-01" : null }
       });
     }
+    if (action === "court-booking" || action === "court-booking-edit") {
+      const editing = action === "court-booking-edit";
+      const before = editing ? ledger?.courtBookings.find(item => item.id === id) : null;
+      if (editing && !before) throw new Error("기록이 변경되었습니다. 새로고침하고 다시 시도하세요.");
+      const [start, end] = [Number(text("starts_at")), Number(text("ends_at"))];
+      if (!(start < end)) throw new Error("끝 시각이 시작보다 늦어야 합니다.");
+      const court = Number(text("court"));
+      if (!Number.isInteger(court) || court < 1 || court > 20) throw new Error("코트는 1번에서 20번 사이로 입력하세요.");
+      const amount = Number(text("amount"));
+      if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) throw new Error("금액을 확인하세요.");
+      const bookingNo = text("booking_no") || null;
+      if (bookingNo && ledger.courtBookings.some(item => item.booking_no === bookingNo && item.id !== id)) throw new Error("같은 예약번호가 이미 있습니다.");
+      const canceled = text("status") === "canceled";
+      const refundText = text("refund_amount");
+      if (canceled && !text("canceled_on")) throw new Error("취소일을 입력하세요.");
+      const refund = canceled && refundText !== "" ? Number(refundText) : null;
+      if (refund !== null && (!Number.isInteger(refund) || refund < 0 || refund > amount)) throw new Error("환불액은 0원에서 예약 금액 사이로 입력하세요.");
+      const body = {
+        account_id: text("account_id"), booking_no: bookingNo, play_date: text("play_date"),
+        starts_at: String(start).padStart(2, "0") + ":00", ends_at: String(end).padStart(2, "0") + ":00",
+        court, amount, applied_on: text("applied_on") || null, reimbursed_on: text("reimbursed_on") || null,
+        status: canceled ? "canceled" : "paid", note: text("note"),
+        canceled_on: canceled ? text("canceled_on") : null, cancel_reason: canceled ? text("cancel_reason") || null : null,
+        refund_amount: refund, returned_on: canceled ? text("returned_on") || null : null
+      };
+      if (editing) await update("court_bookings", id, body, unchangedResult(before));
+      else {
+        await post("court_bookings", body);
+        courtTool = null;
+      }
+    }
+    if (action === "court-account" || action === "court-account-edit") {
+      const label = text("label");
+      if (!label || label.length > 40) throw new Error("클럽 명칭은 1자에서 40자 사이로 입력하세요.");
+      if (ledger.courtAccounts.some(item => item.label.trim() === label && item.id !== id)) throw new Error("같은 클럽 명칭이 이미 있습니다.");
+      if (action === "court-account") await post("court_accounts", { label, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
+      else await update("court_accounts", id, { label }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
+    }
     if (action === "player-note") {
       await update("players", id, { note: text("note") });
     }
@@ -3272,7 +3461,7 @@ root.addEventListener("submit", event => {
       await update("matches", id, scorePayload(form), unchangedMatch(match));
     }
     await load();
-  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "dues-payment" ? "입금을 기록했습니다." : action === "dues-payment-edit" ? "입금 기록을 수정했습니다." : action === "dues-member" ? "회비 시작월을 저장했습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
+  }, ["login", "player", "draft-schedule", "import-schedule"].includes(action) ? "" : action === "ball-purchase" ? "재고를 기록했습니다." : action === "ball-entry-edit" ? "재고 기록을 수정했습니다." : action === "dues-payment" ? "입금을 기록했습니다." : action === "dues-payment-edit" ? "입금 기록을 수정했습니다." : action === "dues-member" ? "회비 시작월을 저장했습니다." : action === "court-booking" ? "예약을 추가했습니다." : action === "court-booking-edit" ? "예약을 수정했습니다." : action === "court-account" ? "계정을 추가했습니다." : action === "court-account-edit" ? "클럽 명칭을 바꿨습니다." : action === "tt-result" ? "대회 성적을 추가했습니다." : action === "tt-result-edit" ? "대회 성적을 수정했습니다." : "저장했습니다.");
 });
 
 function goAdminMenu(key) {
@@ -3529,6 +3718,97 @@ root.addEventListener("click", event => {
     render();
     const same = root.querySelector(`[data-click="dues-quarter"][data-delta="${button.dataset.delta}"]`);
     (same && !same.disabled ? same : root.querySelector('[data-click="dues-quarter"]:not(:disabled)'))?.focus();
+    return;
+  }
+
+  if (click === "court-month") {
+    const [year, month] = courtMonth.split("-").map(Number);
+    const next = new Date(Date.UTC(year, month - 1 + Number(button.dataset.delta), 1)).toISOString().slice(0, 7);
+    courtMonth = next;
+    render();
+    root.querySelector(`[data-click="court-month"][data-delta="${button.dataset.delta}"]`)?.focus();
+    return;
+  }
+
+  if (click === "court-tool") {
+    courtTool = courtTool === button.dataset.tool ? null : button.dataset.tool;
+    render();
+    root.querySelector(`[data-click="court-tool"][data-tool="${button.dataset.tool}"]`)?.focus();
+    return;
+  }
+
+  if (click === "court-copy-prompt") {
+    run(button, async () => {
+      const prompt = bookingPrompt(ledger.courtAccounts);
+      try {
+        await navigator.clipboard.writeText(prompt);
+      } catch {
+        window.prompt("AI 요청문을 복사하세요.", prompt);
+      }
+    }, "AI 요청문을 준비했습니다.");
+    return;
+  }
+
+  if (click === "court-preview") {
+    const text = root.querySelector("#court-import-text")?.value ?? "";
+    const { rows, errors } = parseBookingTable(text, ledger.courtAccounts);
+    courtImport = { text, reimburseNew: courtImport?.reimburseNew ?? true, preview: { errors, diff: diffBookings(rows, ledger.courtBookings) } };
+    if (!text.trim()) message("붙여넣은 내용이 없습니다.", true);
+    render();
+    root.querySelector("#court-import-text")?.focus();
+    return;
+  }
+
+  if (click === "court-import-save") {
+    const preview = courtImport?.preview;
+    if (!admin || !preview) return;
+    run(button, async () => {
+      const { inserts, updates } = importPayload(preview.diff, { today: today(), reimburseNew: courtImport.reimburseNew });
+      const keys = [...new Set(inserts.flatMap(Object.keys))];
+      try {
+        if (inserts.length) await rest("court_bookings", "", { method: "POST", body: inserts.map(row => Object.fromEntries(keys.map(key => [key, row[key] ?? null]))), prefer: "return=minimal" });
+        for (const { id: bookingId, body, updated_at } of updates) await update("court_bookings", bookingId, body, "&updated_at=eq." + encodeURIComponent(updated_at));
+      } catch (error) {
+        courtImport = { ...courtImport, preview: null };
+        await load().catch(() => {});
+        throw new Error(`${error.message} 일부만 저장됐을 수 있으니 목록을 확인하고 미리보기부터 다시 하세요.`);
+      }
+      courtImport = null;
+      courtTool = null;
+      await load();
+    }, `예약 ${preview.diff.added.length + preview.diff.changed.length}건을 저장했습니다.`);
+    return;
+  }
+
+  if (click === "court-mark") {
+    event.preventDefault(); // 줄(summary) 안의 버튼이라 줄이 접히고 펼쳐지지 않게 한다.
+    const booking = ledger?.courtBookings.find(item => item.id === id);
+    const field = button.dataset.field;
+    if (!admin || !booking || !["reimbursed_on", "returned_on"].includes(field)) return;
+    run(button, async () => {
+      await update("court_bookings", id, { [field]: today() }, unchangedResult(booking));
+      await load();
+    }, field === "returned_on" ? "반환받은 것으로 기록했습니다." : "예약자에게 보낸 것으로 기록했습니다.");
+    return;
+  }
+
+  if (click === "delete-court-booking") {
+    const booking = ledger?.courtBookings.find(item => item.id === id);
+    if (!admin || !booking || !window.confirm(`${booking.play_date} ${courtTime(booking)} ${booking.court}번 코트 예약 기록을 삭제할까요? 잘못 넣은 기록을 지울 때만 쓰세요.`)) return;
+    run(button, async () => {
+      await remove("court_bookings", id, unchangedResult(booking));
+      await load();
+    }, "예약 기록을 삭제했습니다.");
+    return;
+  }
+
+  if (click === "court-account-archive") {
+    const account = ledger?.courtAccounts.find(item => item.id === id);
+    if (!admin || !account) return;
+    run(button, async () => {
+      await update("court_accounts", id, { archived: !account.archived }, unchangedResult(account));
+      await load();
+    }, account.archived ? "계정을 복구했습니다." : "계정을 보관했습니다.");
     return;
   }
 
