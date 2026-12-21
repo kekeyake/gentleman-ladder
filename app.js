@@ -9,6 +9,10 @@ const notice = document.querySelector("#notice");
 const toast = document.querySelector("#notice-toast");
 const noticeClose = document.querySelector("#notice-close");
 const params = new URLSearchParams(location.search);
+// 임시 진단(?debug=1일 때만): 모바일 첫 탭 문제의 원인을 찾는 기록. 원인이 나오면 debug.js와 debugLog 호출을 지운다.
+const debugQueue = [];
+let debugLog = params.get("debug") === "1" ? (...args) => debugQueue.push([performance.now(), ...args]) : () => {};
+if (params.get("debug") === "1") import("./debug.js?v=debug1").then(module => { debugLog = module.startDebug(debugQueue); });
 const admin = params.has("admin");
 const storageKey = "gentleman-ladder-admin";
 const kakaoInApp = /KAKAOTALK/i.test(navigator.userAgent);
@@ -2359,12 +2363,14 @@ function adminMeetingView() {
 }
 
 function render() {
+  debugLog(`render() scrollY=${Math.round(window.scrollY)} 열린 다이얼로그=${Boolean(root.querySelector("dialog[open]"))}`);
   const playerGroups = new Map([...root.querySelectorAll("[data-player-group]")].map(group => [group.id, group.open]));
   root.removeAttribute("aria-busy");
   root.innerHTML = admin ? adminView() : publicView();
   if (!admin && publicSheet) showPublicSheet();
   if (!admin && roundJump) {
     roundJump = false;
+    debugLog(`scrollIntoView(현재 순서) 호출 전 scrollY=${Math.round(window.scrollY)}`);
     root.querySelector(".round-group.is-current")?.scrollIntoView({ block: "start" });
   }
   for (const group of root.querySelectorAll("[data-player-group]")) {
