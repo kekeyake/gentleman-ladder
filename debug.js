@@ -104,18 +104,23 @@ export function startDebug(queue = []) {
   }, { passive: true });
 
   // 가설 a: 탭 도중 DOM 교체. 같은 탭의 pointerdown·pointerup·click 대상과 연결 상태를 비교한다.
+  // pointerdown에서 pointerup까지 10px 넘게 움직였으면 스크롤(드래그)로 본다: click이 없는 게 정상이므로 경고하지 않고 "스크롤"로 남긴다.
+  const scrollSlop = 10;
   const pointer = name => event => {
     if (inPanel(event)) return;
     const target = event.target;
-    if (name === "pointerdown") { tapCount++; last = { down: target, up: null, clicked: false, n: tapCount }; }
+    if (name === "pointerdown") { tapCount++; last = { down: target, up: null, clicked: false, n: tapCount, x: event.clientX, y: event.clientY, scroll: false }; }
     if (name === "pointerup") last.up = target;
-    const same = last.down && target !== last.down ? ` ≠down(${last.down.isConnected ? "연결" : "분리됨"})` : "";
-    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${same}${event.defaultPrevented ? " 취소됨" : ""}`, !target.isConnected || Boolean(same));
-    if (name === "pointerup") {
+    const moved = Math.round(Math.hypot(event.clientX - (last.x ?? event.clientX), event.clientY - (last.y ?? event.clientY)));
+    const scrolled = name !== "pointerdown" && moved > scrollSlop;
+    if (scrolled) last.scroll = true;
+    const same = !scrolled && last.down && target !== last.down ? ` ≠down(${last.down.isConnected ? "연결" : "분리됨"})` : "";
+    write(`#${last.n ?? "?"} ${name} ${describe(target)} 연결=${target.isConnected} y=${Math.round(scrollY)} (${Math.round(event.clientX)},${Math.round(event.clientY)})${scrolled ? ` 스크롤(이동 ${moved}px)` : ""}${same}${event.defaultPrevented ? " 취소됨" : ""}`, !target.isConnected && !scrolled || Boolean(same));
+    if (name === "pointerup" && !scrolled) {
       const n = last.n, downTarget = last.down;
       setTimeout(() => {
-        if (last.n === n && !last.clicked && !event.defaultPrevented) {
-          write(`#${n} ⚠ pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)})`, true);
+        if (last.n === n && !last.clicked && !last.scroll && !event.defaultPrevented) {
+          write(`#${n} pointerup 뒤 500ms 안에 click 없음 (down 대상 ${downTarget?.isConnected ? "연결" : "분리됨"}, 초점=${describe(document.activeElement)})`, true);
         }
       }, 500);
     }
