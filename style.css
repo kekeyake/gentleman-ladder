@@ -1272,7 +1272,10 @@ button.cal-cell.is-selected::after { background: #fff; }
 .court-account-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .court-account-name .meta { margin-left: 4px; }
 .court-account.is-archived strong { font-weight: 500; }
-.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.court-account-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; scroll-margin-top: 12px; }
+.court-account-form:focus { outline: none; }
+/* 터치 기기: 페이지 끝의 폼도 키보드 위로 올라올 수 있게, 폼이 열린 동안만 아래에 스크롤 여유를 둔다 */
+@media (pointer: coarse) { #courts:has(.court-account-form) { margin-bottom: 50vh; } }
 .court-account-form .meta { grid-column: 1 / -1; margin: 0; }
 .court-account-buttons { grid-column: 1 / -1; display: flex; gap: 8px; }
 .court-account-archive { margin-left: auto; }

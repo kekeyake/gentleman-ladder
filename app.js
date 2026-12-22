@@ -962,7 +962,7 @@ function courtImportPreview() {
 // 예약 계정: 평소에는 한 줄씩 목록으로 보이고, 수정·계정 추가를 누른 자리에만 폼을 연다(한 번에 하나, courtAccountEdit).
 function courtAccountForm(account) {
   const id = escapeHtml(account?.id ?? "");
-  return `<form class="court-account-form" data-action="${account ? "court-account-edit" : "court-account"}"${account ? ` data-id="${id}"` : ""} aria-label="${escapeHtml(account ? `${account.label} 계정 수정` : "계정 추가")}">
+  return `<form class="court-account-form" tabindex="-1" data-action="${account ? "court-account-edit" : "court-account"}"${account ? ` data-id="${id}"` : ""} aria-label="${escapeHtml(account ? `${account.label} 계정 수정` : "계정 추가")}">
       <label class="field">클럽 명칭<input name="label" maxlength="40" value="${escapeHtml(account?.label ?? "")}" required></label>
       <label class="field">예약자 이름<input name="holder_name" maxlength="30" value="${escapeHtml(account?.holder_name ?? "")}" autocomplete="off"></label>
       <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense"${account && !isClubExpense(account) ? " checked" : ""}>클럽 비용 아님</label>
@@ -3840,9 +3840,18 @@ root.addEventListener("click", event => {
     const before = courtAccountEdit;
     courtAccountEdit = button.dataset.target || null;
     render();
-    // 열면 첫 칸으로, 취소하면 그 폼을 열었던 버튼으로 초점을 옮긴다.
-    const opener = [...root.querySelectorAll('[data-click="court-account-edit"]')].find(item => item.dataset.target === before);
-    (courtAccountEdit ? root.querySelector('.court-account-form input[name="label"]') : opener)?.focus();
+    // 취소하면 그 폼을 열었던 버튼으로 초점을 옮긴다.
+    if (!courtAccountEdit) {
+      [...root.querySelectorAll('[data-click="court-account-edit"]')].find(item => item.dataset.target === before)?.focus();
+      return;
+    }
+    // 열면 첫 칸으로. 터치 기기는 칸에 초점을 주면 바로 올라온 키보드(아이폰은 그 위 막대까지)가 칸을 가리므로
+    // 폼 자체에 초점을 두고 화면 위쪽으로 올린다. 키보드는 칸을 직접 누를 때 나온다.
+    const panel = root.querySelector(".court-account-form");
+    if (window.matchMedia?.("(pointer: coarse)").matches) {
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: "start" });
+    } else panel?.elements.label.focus();
     return;
   }
 
