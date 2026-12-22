@@ -859,7 +859,7 @@ function courtCell(booking, usual, tones) {
   const second = tone === "free" ? [] : [
     odd ? courtTime(booking) : "",
     canceled
-      ? (booking.cancel_reason ? `취소(${courtReasons[booking.cancel_reason]})${booking.refund_amount != null ? ` · 환불 ${booking.refund_amount.toLocaleString("ko-KR")}` : ""}` : `취소 · ${courtFlags.reason}`)
+      ? (booking.cancel_reason ? `취소(${courtReasons[booking.cancel_reason]})${booking.amount === 0 ? " · 금액 없음" : booking.refund_amount != null ? ` · 환불 ${booking.refund_amount.toLocaleString("ko-KR")}` : ""}` : `취소 · ${courtFlags.reason}`)
       : booking.amount.toLocaleString("ko-KR")
   ].filter(Boolean);
   const open = courtDetail?.type === "booking" && courtDetail.id === booking.id;
@@ -946,7 +946,7 @@ function courtImportPreview() {
   if (!preview) return "";
   const { diff, errors } = preview;
   const changedNames = [...new Set(diff.changed.flatMap(item => item.fields.map(field => courtFieldNames[field])))].join("·");
-  const line = row => `${shortDay(row.play_date)} ${courtTime(row)} · ${row.court}번 코트 · ${courtAccountLabel(row.account_id)}${row.holder ? ` · 예약자 ${row.holder}` : ""} · ${won(row.amount)}${row.status === "canceled" ? " · 취소" : ""}`;
+  const line = row => `${shortDay(row.play_date)} ${courtTime(row)} · ${row.court}번 코트 · ${courtAccountLabel(row.account_id)}${row.holder ? ` · 예약자 ${row.holder}` : ""} · ${row.status === "canceled" && row.amount === 0 ? "금액 없음" : won(row.amount)}${row.status === "canceled" ? " · 취소" : ""}`;
   const saveable = diff.added.length + diff.changed.length;
   return `<div class="court-preview stack" aria-live="polite">
     <p><strong>새 ${diff.added.length}</strong> · 바뀜 ${diff.changed.length}${changedNames ? `(${escapeHtml(changedNames)})` : ""} · 변화 없음 ${diff.same} · 오류 ${errors.length}</p>
