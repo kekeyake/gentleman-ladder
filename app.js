@@ -1,7 +1,7 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v14";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
-import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=5";
+import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=6";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";

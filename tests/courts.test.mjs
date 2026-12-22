@@ -163,6 +163,22 @@ test("비교: 새 예약·상태 변경·지급 칸이 있어도 변화 없음",
   assert.equal(diffBookings([parsed({ booking_no: null })], [stored()]).added.length, 1);
 });
 
+test("취소 줄 금액이 0원이면 이미 등록된 금액을 유지", () => {
+  const canceledZero = parsed({ status: "canceled", amount: 0 });
+  const first = diffBookings([canceledZero], [stored({ reimbursed_on: "2026-11-26" })]);
+  assert.deepEqual(first.changed[0].fields, ["status"]);
+  assert.equal(first.changed[0].row.amount, 2500);
+  assert.deepEqual(importPayload(first, { today: "2026-12-28", reimburseNew: true }).updates[0].body, { status: "canceled", canceled_on: "2026-12-28" });
+  const again = diffBookings([canceledZero], [stored({ status: "canceled", canceled_on: "2026-12-28", cancel_reason: "rain", refund_amount: 2500 })]);
+  assert.equal(again.same, 1);
+  assert.equal(again.changed.length, 0);
+});
+
+test("취소 줄 금액이 0원이 아니거나 결제완료면 붙여넣은 금액을 따름", () => {
+  assert.deepEqual(diffBookings([parsed({ status: "canceled", amount: 3500 })], [stored()]).changed[0].fields, ["amount", "status"]);
+  assert.deepEqual(diffBookings([parsed({ amount: 0 })], [stored()]).changed[0].fields, ["amount"]);
+});
+
 test("저장 내용", () => {
   const today = "2026-12-28";
   const canceledNew = importPayload(diffBookings([parsed({ booking_no: "7", status: "canceled" })], []), { today, reimburseNew: true });

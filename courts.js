@@ -114,12 +114,14 @@ const COMPARE = ["account_id", "play_date", "starts_at", "ends_at", "court", "am
 const norm = (key, value) => (key === "starts_at" || key === "ends_at" ? String(value ?? "").slice(0, 5) : value ?? null);
 
 // 지급일·반환일·사유·환불액·메모는 비교하지 않는다(다시 붙여넣어도 지워지지 않게).
+// 취소된 예약은 캡처에 금액이 0원으로 나올 수 있어, 취소 줄이 0원이면 이미 등록된 금액을 유지한다(환불액이 0원이 되지 않게).
 export function diffBookings(rows, existing) {
   const byNo = new Map(existing.filter((b) => b.booking_no).map((b) => [b.booking_no, b]));
   const result = { added: [], changed: [], same: 0 };
-  for (const row of rows) {
-    const before = row.booking_no ? byNo.get(row.booking_no) : null;
-    if (!before) { result.added.push(row); continue; }
+  for (const pasted of rows) {
+    const before = pasted.booking_no ? byNo.get(pasted.booking_no) : null;
+    if (!before) { result.added.push(pasted); continue; }
+    const row = pasted.status === "canceled" && pasted.amount === 0 ? { ...pasted, amount: before.amount } : pasted;
     const fields = COMPARE.filter((k) => norm(k, row[k]) !== norm(k, before[k]));
     if (fields.length) result.changed.push({ row, before, fields });
     else result.same += 1;
