@@ -90,6 +90,7 @@ let courtImport = null;
 let courtTool = null;
 let courtDetail = null; // 판 아래에 여는 패널: {type: "booking", id} | {type: "empty", date, court} | {type: "add", date, court}
 let courtNoteEdit = false;
+let courtAccountEdit = null; // 예약 계정에서 폼을 연 자리: 계정 id | "new" | null
 let tennistown = null;
 // 출전 확인에서 고른 대회일·대회 종류·등급·결과 탭, 접힌 칸의 펼침 상태. 대회일이 null이면 오늘이다.
 // 열 때마다(회원 다이얼로그) 처음 상태로 돌아가고, 대회일·등급을 바꿔 결과만 다시 그릴 때는 그대로 둔다.
@@ -958,23 +959,31 @@ function courtImportPreview() {
     <button type="button" data-click="court-import-save"${saveable ? "" : " disabled"}>저장</button></div>`;
 }
 
+// 예약 계정: 평소에는 한 줄씩 목록으로 보이고, 수정·계정 추가를 누른 자리에만 폼을 연다(한 번에 하나, courtAccountEdit).
+function courtAccountForm(account) {
+  const id = escapeHtml(account?.id ?? "");
+  return `<form class="court-account-form" data-action="${account ? "court-account-edit" : "court-account"}"${account ? ` data-id="${id}"` : ""} aria-label="${escapeHtml(account ? `${account.label} 계정 수정` : "계정 추가")}">
+      <label class="field">클럽 명칭<input name="label" maxlength="40" value="${escapeHtml(account?.label ?? "")}" required></label>
+      <label class="field">예약자 이름<input name="holder_name" maxlength="30" value="${escapeHtml(account?.holder_name ?? "")}" autocomplete="off"></label>
+      <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense"${account && !isClubExpense(account) ? " checked" : ""}>클럽 비용 아님</label>
+      <p class="meta">클럽 명칭은 예약 사이트에 등록한 이름을 그대로 씁니다. 예약자 이름은 예약 화면에 보이는 본명이며 운영진만 보고, AI 붙여넣기에서 계정을 맞출 때만 씁니다. "클럽 비용 아님"은 요약·합계·할 일에서 빠지고 캡처 없이 판에서만 넣습니다.</p>
+      <div class="court-account-buttons"><button>저장</button><button type="button" class="secondary" data-click="court-account-edit" data-target="">취소</button>${account
+        ? `<button type="button" class="secondary court-account-archive" data-click="court-account-archive" data-id="${id}">${account.archived ? "복구" : "보관"}</button>` : ""}</div></form>`;
+}
+
 function courtAccountsPanel() {
+  const tones = accountTones(ledger.courtAccounts);
   const rows = ledger.courtAccounts.map(account => {
-    const id = escapeHtml(account.id);
-    return `<li class="court-account"><form class="court-account-form" data-action="court-account-edit" data-id="${id}">
-        <label class="field">클럽 명칭${account.archived ? " (보관)" : ""}<input name="label" maxlength="40" value="${escapeHtml(account.label)}" required></label>
-        <label class="field">예약자 이름<input name="holder_name" maxlength="30" value="${escapeHtml(account.holder_name ?? "")}" autocomplete="off"></label>
-        <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense"${isClubExpense(account) ? "" : " checked"}>클럽 비용 아님</label>
-        <button>저장</button>
-        <button type="button" class="secondary" data-click="court-account-archive" data-id="${id}">${account.archived ? "복구" : "보관"}</button></form></li>`;
+    if (courtAccountEdit === account.id) return `<li>${courtAccountForm(account)}</li>`;
+    const holder = (account.holder_name ?? "").trim();
+    const detail = [holder || (isClubExpense(account) ? "예약자 이름 없음" : ""), isClubExpense(account) ? "" : "클럽 비용 아님", account.archived ? "보관" : ""].filter(Boolean).join(" · ");
+    return `<li class="court-account${account.archived ? " is-archived" : ""}"><span class="cb-swatch cb-${tones.get(account.id)}" aria-hidden="true"></span>
+        <span class="court-account-name"><strong>${escapeHtml(account.label)}</strong> <span class="meta">${escapeHtml(detail)}</span></span>
+        <button type="button" class="secondary cb-quick" data-click="court-account-edit" data-target="${escapeHtml(account.id)}" aria-label="${escapeHtml(account.label)} 수정">수정</button></li>`;
   }).join("");
   return `<details class="ball-purchases" id="court-accounts" data-player-group><summary>예약 계정 ${activeCourtAccounts().length}개</summary>
     <ul class="list">${rows}</ul>
-    <form class="court-account-form court-account-add" data-action="court-account">
-      <label class="field">새 클럽 명칭<input name="label" maxlength="40" required></label>
-      <label class="field">예약자 이름<input name="holder_name" maxlength="30" autocomplete="off"></label>
-      <label class="chip cb-free-check"><input type="checkbox" name="not_club_expense">클럽 비용 아님</label><button>추가</button></form>
-    <p class="meta">클럽 명칭은 예약 사이트에 등록한 이름을 그대로 씁니다. 예약자 이름은 예약 화면에 보이는 본명이며 운영진만 보고, AI 붙여넣기에서 계정을 맞출 때만 씁니다. "클럽 비용 아님"은 요약·합계·할 일에서 빠지고 캡처 없이 판에서만 넣습니다.</p></details>`;
+    ${courtAccountEdit === "new" ? courtAccountForm(null) : '<button type="button" class="secondary court-account-add" data-click="court-account-edit" data-target="new">계정 추가</button>'}</details>`;
 }
 
 function courtsPanel() {
@@ -3376,6 +3385,7 @@ root.addEventListener("submit", event => {
       const clubExpense = !form.has("not_club_expense");
       if (action === "court-account") await post("court_accounts", { label, holder_name: holder, club_expense: clubExpense, sort_order: Math.max(0, ...ledger.courtAccounts.map(item => item.sort_order)) + 1 });
       else await update("court_accounts", id, { label, holder_name: holder, club_expense: clubExpense }, unchangedResult(ledger.courtAccounts.find(item => item.id === id)));
+      courtAccountEdit = null;
     }
     if (action === "player-note") {
       await update("players", id, { note: text("note") });
@@ -3826,11 +3836,22 @@ root.addEventListener("click", event => {
     return;
   }
 
+  if (click === "court-account-edit") {
+    const before = courtAccountEdit;
+    courtAccountEdit = button.dataset.target || null;
+    render();
+    // 열면 첫 칸으로, 취소하면 그 폼을 열었던 버튼으로 초점을 옮긴다.
+    const opener = [...root.querySelectorAll('[data-click="court-account-edit"]')].find(item => item.dataset.target === before);
+    (courtAccountEdit ? root.querySelector('.court-account-form input[name="label"]') : opener)?.focus();
+    return;
+  }
+
   if (click === "court-account-archive") {
     const account = ledger?.courtAccounts.find(item => item.id === id);
     if (!admin || !account) return;
     run(button, async () => {
       await update("court_accounts", id, { archived: !account.archived }, unchangedResult(account));
+      courtAccountEdit = null;
       await load();
     }, account.archived ? "계정을 복구했습니다." : "계정을 보관했습니다.");
     return;
