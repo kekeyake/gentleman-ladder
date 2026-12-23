@@ -1373,16 +1373,17 @@ function calendarSheet() {
   };
   // 모임이 공개된 날(취소 공지 포함)은 모임 쪽에서 보이므로 예약 목록에서 뺀다.
   const courtDays = publicCourtDays((courtSchedule ?? []).filter(row => !byDate.has(row.play_date)), month);
-  const bookedDates = new Set(courtDays.map(day => day.date));
+  // 예약 건수가 아니라 그날 쓰는 코트 수(같은 코트를 두 시간대로 잡아도 1면).
+  const bookedCourts = new Map(courtDays.map(day => [day.date, new Set(day.slots.flatMap(slot => slot.courts)).size]));
   const cells = [];
   for (let i = 0; i < first; i += 1) cells.push('<span class="cal-cell"></span>');
   for (let day = 1; day <= days; day += 1) {
     const date = `${month}-${String(day).padStart(2, "0")}`;
     const item = byDate.get(date);
-    const classes = ["cal-cell", date === today() ? "is-today" : "", item?.id === selected ? "is-selected" : "", item?.cancellation_reason ? "is-canceled" : "", bookedDates.has(date) ? "is-booked" : ""].filter(Boolean).join(" ");
+    const classes = ["cal-cell", date === today() ? "is-today" : "", item?.id === selected ? "is-selected" : "", item?.cancellation_reason ? "is-canceled" : "", bookedCourts.has(date) ? "is-booked" : ""].filter(Boolean).join(" ");
     cells.push(item
       ? `<button type="button" class="${classes} has-meeting" data-calendar-pick="${item.id}" aria-label="${escapeHtml(meetingDateText(item))} ${escapeHtml(item.venue)}${item.cancellation_reason ? " 취소" : ""}"${item.id === selected ? ' aria-current="date"' : ""}>${day}</button>`
-      : `<span class="${classes}">${day}</span>`);
+      : `<span class="${classes}">${day}${bookedCourts.has(date) ? `<small>${bookedCourts.get(date)}면</small>` : ""}</span>`);
   }
   const monthMeetings = meetingsByDate().filter(item => item.meeting_date.startsWith(month));
   return sheetFrame("일정", `<div class="cal-nav">

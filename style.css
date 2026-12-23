@@ -946,12 +946,11 @@ button.cal-cell.is-canceled { color: var(--muted); text-decoration: line-through
 button.cal-cell.is-canceled::after { background: var(--error-ink); }
 button.cal-cell.is-selected, button.cal-cell.is-selected:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.cal-cell.is-selected::after { background: #fff; }
-/* 코트만 예약된 날: 누를 수 없으므로 칸 테두리 없이 빈 점만 둔다(채운 점은 공개된 모임). */
-.cal-cell.is-booked { position: relative; color: var(--ink); font-weight: 700; }
-.cal-cell.is-booked::after { content: ""; position: absolute; bottom: 5px; width: 7px; height: 7px; border: 1.5px solid var(--primary); border-radius: 50%; }
+/* 코트만 예약된 날: 누를 수 없으므로 칸 테두리 없이 날짜 아래에 코트 수만 둔다(테두리와 점은 공개된 모임). */
+.cal-cell.is-booked { align-content: center; color: var(--ink); font-weight: 700; line-height: 1.2; }
+.cal-cell.is-booked small { color: var(--primary); font-size: .75rem; font-weight: 700; }
 .court-schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .court-schedule h3 { margin: 0; font-size: 1rem; }
-.court-schedule h3::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border: 1.5px solid var(--primary); border-radius: 50%; vertical-align: .08em; }
 .court-schedule .meta { margin: 2px 0 6px; }
 .court-schedule ul { margin: 0; padding: 0; list-style: none; }
 .court-schedule li { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 8px 0; font-variant-numeric: tabular-nums; }
