@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   refundFor, BOOKING_HEADER, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary,
-  courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, EXTRA_COURT,
+  courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, EXTRA_COURT, publicCourtDays,
 } from "../courts.js";
 
 const accounts = [
@@ -373,4 +373,14 @@ test("붙여넣기 저장: 클럽 비용 아님 계정은 오늘 보낸 것으�
 test("AI 요청문 클럽 명칭 목록에서 클럽 비용 아님 계정은 뺀다", () => {
   const p = bookingPrompt(boardAccounts);
   assert.ok(p.includes("클럽D") && !p.includes("클럽S"));
+});
+
+test("회원 달력: 날짜별로 같은 시간대의 코트를 묶고 다른 달은 뺀다", () => {
+  const row = (play_date, court, starts_at = "20:00", ends_at = "22:00") => ({ play_date, court, starts_at, ends_at });
+  const rows = [row("2027-01-13", 5), row("2027-01-06", 5), row("2027-01-06", 4), row("2027-01-06", 3, "19:00", "20:00"), row("2027-01-06", 3), row("2027-02-03", 4)];
+  assert.deepEqual(publicCourtDays(rows, "2027-01"), [
+    { date: "2027-01-06", slots: [{ starts_at: "19:00", ends_at: "20:00", courts: [3] }, { starts_at: "20:00", ends_at: "22:00", courts: [3, 4, 5] }] },
+    { date: "2027-01-13", slots: [{ starts_at: "20:00", ends_at: "22:00", courts: [5] }] },
+  ]);
+  assert.deepEqual(publicCourtDays([], "2027-01"), []);
 });

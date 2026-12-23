@@ -260,3 +260,23 @@ export function freeBookingPayload({ account_id, play_date, court, usual }) {
     amount: 0, status: "paid", booking_no: null, applied_on: null, reimbursed_on: null, note: "",
   };
 }
+
+// ───────── 회원 달력의 예약된 코트 ─────────
+// 공개 함수가 준 줄(날짜·시간·코트)을 날짜별로, 같은 시간대끼리 코트를 묶는다: [{date, slots: [{starts_at, ends_at, courts}]}]
+export function publicCourtDays(rows, month) {
+  const days = new Map();
+  for (const row of rows.filter((b) => inMonth(b, month))) {
+    if (!days.has(row.play_date)) days.set(row.play_date, new Map());
+    const slots = days.get(row.play_date);
+    const key = `${hhmm(row.starts_at)}|${hhmm(row.ends_at)}`;
+    if (!slots.has(key)) slots.set(key, new Set());
+    slots.get(key).add(row.court);
+  }
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, slots]) => ({
+    date,
+    slots: [...slots].sort(([a], [b]) => a.localeCompare(b)).map(([key, courts]) => {
+      const [starts_at, ends_at] = key.split("|");
+      return { starts_at, ends_at, courts: [...courts].sort((a, b) => a - b) };
+    }),
+  }));
+}

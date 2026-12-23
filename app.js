@@ -1,7 +1,7 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v14";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
-import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT } from "./courts.js?v=7";
+import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays } from "./courts.js?v=8";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
@@ -78,6 +78,8 @@ let registrationReview;
 let balls = null;
 // 클럽 운영 장부(코트 예약). 운영진만 읽고, 못 불러오면 null.
 let ledger = null;
+// 회원 달력에 보이는 예약된 코트(날짜·시간·코트 번호만). 운영 화면이거나 못 불러오면 null.
+let courtSchedule = null;
 const clubTabs = [
   ["courts", "코트 예약"],
   ["ball", "공"]
@@ -520,7 +522,7 @@ async function load() {
   } else {
     data = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false });
   }
-  [balls, tennistown, ledger] = await Promise.all([loadBalls(), loadTennistown(), loadLedger()]);
+  [balls, tennistown, ledger, courtSchedule] = await Promise.all([loadBalls(), loadTennistown(), loadLedger(), loadCourtSchedule()]);
   if (!data.meetings.some(meeting => meeting.id === selected)) {
     selected = data.meetings[0]?.id ?? null;
     selectedRound = null;
@@ -540,6 +542,16 @@ async function loadLedger() {
       rest("court_month_notes", "?select=*&order=month.asc&limit=200").catch(() => null)
     ]);
     return { courtAccounts, courtBookings, courtNotes };
+  } catch {
+    return null;
+  }
+}
+
+// 회원 달력의 예약된 코트. 공개 함수가 없거나 실패하면 달력에 모임만 보인다.
+async function loadCourtSchedule() {
+  if (admin) return null;
+  try {
+    return await api("/rest/v1/rpc/ladder_public_court_schedule", { method: "POST", body: {}, auth: false });
   } catch {
     return null;
   }
