@@ -1346,6 +1346,7 @@ function publicView() {
         <button type="button" class="secondary" data-public-sheet="roster">참가 명단 ${rosterPlayers(meeting).length}명</button>
         ${ballButton}
         ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">대회 출전</button>' : ""}
+        ${data.players.length ? '<button type="button" class="secondary" data-profile-ranking>랭킹</button>' : ""}
       </div>
     </section>${matchList(meeting, false)}
     ${sheet}
@@ -1370,24 +1371,36 @@ function calendarSheet() {
     const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
     return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
   };
+  // 모임이 공개된 날(취소 공지 포함)은 모임 쪽에서 보이므로 예약 목록에서 뺀다.
+  const courtDays = publicCourtDays((courtSchedule ?? []).filter(row => !byDate.has(row.play_date)), month);
+  const bookedDates = new Set(courtDays.map(day => day.date));
   const cells = [];
   for (let i = 0; i < first; i += 1) cells.push('<span class="cal-cell"></span>');
   for (let day = 1; day <= days; day += 1) {
     const date = `${month}-${String(day).padStart(2, "0")}`;
     const item = byDate.get(date);
-    const classes = ["cal-cell", date === today() ? "is-today" : "", item?.id === selected ? "is-selected" : "", item?.cancellation_reason ? "is-canceled" : ""].filter(Boolean).join(" ");
+    const classes = ["cal-cell", date === today() ? "is-today" : "", item?.id === selected ? "is-selected" : "", item?.cancellation_reason ? "is-canceled" : "", bookedDates.has(date) ? "is-booked" : ""].filter(Boolean).join(" ");
     cells.push(item
       ? `<button type="button" class="${classes} has-meeting" data-calendar-pick="${item.id}" aria-label="${escapeHtml(meetingDateText(item))} ${escapeHtml(item.venue)}${item.cancellation_reason ? " 취소" : ""}"${item.id === selected ? ' aria-current="date"' : ""}>${day}</button>`
       : `<span class="${classes}">${day}</span>`);
   }
   const monthMeetings = meetingsByDate().filter(item => item.meeting_date.startsWith(month));
-  return sheetFrame("모임 날짜", `<div class="cal-nav">
+  return sheetFrame("일정", `<div class="cal-nav">
       <button type="button" class="secondary meeting-step" data-calendar-month="${shift(-1)}" aria-label="이전 달">‹</button>
       <strong>${year}년 ${monthNumber}월</strong>
       <button type="button" class="secondary meeting-step" data-calendar-month="${shift(1)}" aria-label="다음 달">›</button></div>
     <div class="cal-grid" role="group" aria-label="${year}년 ${monthNumber}월">
       ${weekdays.map(day => `<span class="cal-weekday" aria-hidden="true">${day}</span>`).join("")}${cells.join("")}</div>
-    <p class="meta">${monthMeetings.length ? `이 달 모임 ${monthMeetings.length}회. 점이 있는 날짜를 누르세요.` : "이 달에는 공개된 모임이 없습니다."}</p>`);
+    <p class="meta">${monthMeetings.length ? `이 달 모임 ${monthMeetings.length}회. 테두리가 있는 날짜를 누르세요.` : "이 달에는 공개된 모임이 없습니다."}</p>${courtScheduleList(courtDays)}`);
+}
+
+// 달력 아래 예약된 코트. 예약은 모임 확정이 아니므로 그렇게 적고, 계정·금액은 공개 함수가 주지 않는다.
+function courtScheduleList(days) {
+  if (!days.length) return "";
+  return `<section class="court-schedule" aria-labelledby="court-schedule-title"><h3 id="court-schedule-title">예약된 코트</h3>
+    <p class="meta">코트만 잡아 둔 날이에요. 모임은 대진이 공개되면 확정돼요.</p>
+    <ul>${days.map(({ date, slots }) => `<li><strong>${shortDay(date)}</strong>
+      <span>${slots.map(slot => `<span class="court-slot"><span>${escapeHtml(slot.courts.join("·"))}번 코트</span><span class="court-slot-time">${escapeHtml(slot.starts_at)}–${escapeHtml(slot.ends_at)}</span></span>`).join("")}</span></li>`).join("")}</ul></section>`;
 }
 
 function rosterSheet(meeting) {
@@ -1705,7 +1718,7 @@ function showPublicRanking(dialog, sort = "rating") {
           `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
       </div>`;
   dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
-    <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>
+    ${profilePlayer ? '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>' : ""}
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
     <div class="profile-body">
@@ -2581,7 +2594,7 @@ function ratingTable(ratings, currentPlayer = null) {
         return `<tr role="row"${current ? ' class="rating-current" aria-current="true"' : ""}>
           <th scope="row" role="rowheader"><div class="rating-player">
             <span class="rating-rank${player.rank === 1 ? " rating-rank-first" : ""}">${player.rank ? `${player.rank}<small>위</small>` : '<span aria-label="순위 미집계">—</span>'}</span>
-            <span class="rating-player-details">${admin ? `<button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${name}</button>` : `<strong>${name}</strong>`}
+            <span class="rating-player-details"><button type="button" class="profile-name" data-player-profile="${escapeHtml(player.id)}">${name}</button>
             ${sideLabels[position] ? `<small class="side-tag side-${position}">${sideLabels[position]}</small>` : position === "tie" ? '<small class="meta">동률</small>' : ""}</span>
           </div></th>
           <td role="cell" class="rating-score-cell"><strong class="rating-value">${player.matches ? `${Math.round(player.rating).toLocaleString("ko-KR")}<small class="rating-mobile-only">점</small>` : "—"}</strong>
@@ -3625,14 +3638,18 @@ root.addEventListener("click", event => {
   }
   const rankingButton = event.target.closest("[data-profile-ranking], [data-profile-back], [data-profile-ranking-sort]");
   if (rankingButton) {
-    const dialog = rankingButton.closest("#player-profile");
+    const dialog = root.querySelector("#player-profile");
     if (rankingButton.hasAttribute("data-profile-back")) {
       showPlayerProfile();
       dialog.querySelector("[data-profile-ranking]").focus({preventScroll:true});
       dialog.scrollTop = profileScrollTop;
     } else if (rankingButton.hasAttribute("data-profile-ranking")) {
+      // 상단 `랭킹` 버튼으로 바로 열면 돌아갈 프로필이 없다.
+      if (!dialog.open) profilePlayer = undefined;
       profileScrollTop = dialog.scrollTop;
       showPublicRanking(dialog);
+      if (!dialog.open) dialog.showModal();
+      dialog.scrollTop = 0;
       dialog.querySelector("#player-profile-title").focus({preventScroll:true});
     } else {
       const sort = rankingButton.dataset.profileRankingSort;
@@ -3678,7 +3695,13 @@ root.addEventListener("click", event => {
     if (profileButton.dataset.profileFilter) profileFilter = profileButton.dataset.profileFilter;
     const toggleHistory = profileButton.hasAttribute("data-profile-full");
     if (toggleHistory) fullProfile = !fullProfile;
+    const fromRanking = profileButton.dataset.playerProfile && profileButton.closest("#player-profile");
     showPlayerProfile();
+    // 랭킹 표에서 고른 선수는 이미 열린 다이얼로그 안에서 바뀌므로, 새로 연 것처럼 맨 위와 이름에서 시작한다.
+    if (fromRanking) {
+      fromRanking.scrollTop = 0;
+      fromRanking.querySelector("#player-profile-title").focus({ preventScroll: true });
+    }
     if (profileButton.dataset.profileFilter) root.querySelector(`[data-profile-filter="${profileFilter}"]`)?.focus();
     if (toggleHistory) root.querySelector(fullProfile ? "[data-profile-more]" : "[data-profile-full]")?.focus();
     return;

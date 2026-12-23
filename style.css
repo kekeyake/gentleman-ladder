@@ -911,9 +911,13 @@ body:has(.admin-nav) main { padding-top: 20px; }
 .meeting-status { justify-content: center; gap: 8px; }
 .meeting-time { font-weight: 700; font-variant-numeric: tabular-nums; }
 /* 버튼 폭은 똑같이 나누지 않고 글자 길이에 맞춘다(남는 폭만 나눠 가짐). 글자는 한 줄로 두고 단어를 꺾지 않는다.
-   360px 안팎까지는 세 버튼이 한 줄이고, 그보다 좁아 못 들어가면 버튼이 통째로 다음 줄로 내려간다. */
+   360px 안팎까지는 네 버튼이 한 줄이고, 그보다 좁아 못 들어가면 버튼이 통째로 다음 줄로 내려간다. */
 .meeting-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .meeting-tools > button { flex: 1 1 auto; padding-inline: 6px; white-space: nowrap; }
+@media (max-width: 420px) {
+  .meeting-tools { gap: 6px; }
+  .meeting-tools > button { padding-inline: 4px; font-size: .875rem; }
+}
 
 .public-sheet {
   width: min(100% - 24px, 440px); max-height: min(86vh, 720px);
@@ -942,6 +946,19 @@ button.cal-cell.is-canceled { color: var(--muted); text-decoration: line-through
 button.cal-cell.is-canceled::after { background: var(--error-ink); }
 button.cal-cell.is-selected, button.cal-cell.is-selected:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.cal-cell.is-selected::after { background: #fff; }
+/* 코트만 예약된 날: 누를 수 없으므로 칸 테두리 없이 빈 점만 둔다(채운 점은 공개된 모임). */
+.cal-cell.is-booked { position: relative; color: var(--ink); font-weight: 700; }
+.cal-cell.is-booked::after { content: ""; position: absolute; bottom: 5px; width: 7px; height: 7px; border: 1.5px solid var(--primary); border-radius: 50%; }
+.court-schedule { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.court-schedule h3 { margin: 0; font-size: 1rem; }
+.court-schedule h3::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 7px; border: 1.5px solid var(--primary); border-radius: 50%; vertical-align: .08em; }
+.court-schedule .meta { margin: 2px 0 6px; }
+.court-schedule ul { margin: 0; padding: 0; list-style: none; }
+.court-schedule li { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 8px 0; font-variant-numeric: tabular-nums; }
+.court-schedule li + li { border-top: 1px solid var(--line); }
+.court-slot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.court-slot + .court-slot { margin-top: 4px; }
+.court-slot-time { white-space: nowrap; }
 .sheet-body .ball-rows { margin-top: 4px; }
 @media (max-width: 620px) {
   .sheet-body .ball-row { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; }
