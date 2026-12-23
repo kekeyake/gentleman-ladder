@@ -35,7 +35,7 @@ export function bookingPrompt(accounts) {
     "",
     `클럽 명칭은 다음 중 하나만 써: ${active.map((a) => a.label).join(", ")}`,
     "",
-    "머리줄을 포함해 탭으로 구분한 표로만 답해(설명 금지). 열 순서:",
+    "머리줄을 포함해 실제 탭으로 구분한 표를 코드 블록 하나로만 답해(설명 금지). 열 순서:",
     BOOKING_HEADER.join("\t"),
     "",
     "규칙:",
@@ -55,6 +55,27 @@ const hourOf = (s) => {
   return m && +m[1] <= 24 ? `${m[1].padStart(2, "0")}:00` : null;
 };
 
+// 채팅 화면에서 복사하면 탭이 공백으로 바뀌므로, 공백으로만 나뉜 줄은 날짜·숫자·상태의 순서로 칸을 찾는다.
+// 순서가 맞지 않으면 null(칸 부족 오류). 빈 칸이 사라져 있으므로 앞의 예약자·계정은 등록된 이름과 견줘 나눈다.
+const DATE_LIKE = String.raw`\d+[-./]\d+(?:[-./]\d+)?`;
+const SPACED_ROW = new RegExp(String.raw`^(.+?)\s+(?:(\d{4,})\s+)?(${DATE_LIKE})\s+(\d\S*)\s+(\d\S*)\s+(\d\S*)\s+(\d\S*)\s+([^\s\d]\S*)(?:\s+(${DATE_LIKE}))?$`);
+
+function spacedCells(t, byLabel, byHolder) {
+  const m = SPACED_ROW.exec(t);
+  if (!m) return null;
+  const [, head, no = "", ...rest] = m;
+  const applied = rest.pop() ?? "";
+  const names = () => {
+    if (byHolder.has(nameKey(head))) return [head, ""];
+    if (byLabel.has(head)) return ["", head];
+    const label = [...byLabel.keys()].filter((l) => l && head.endsWith(` ${l}`)).sort((a, b) => b.length - a.length)[0];
+    if (label) return [head.slice(0, -label.length).trim(), label];
+    const [holder, ...others] = head.split(/\s+/);
+    return [holder, others.join(" ")];
+  };
+  return [...names(), no, ...rest, applied];
+}
+
 export function parseBookingTable(text, accounts) {
   const rows = [];
   const errors = [];
@@ -66,11 +87,15 @@ export function parseBookingTable(text, accounts) {
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1;
     const t = raw.trim();
-    if (!t || /^\|?[\s:|-]*-[\s:|-]*\|?$/.test(t)) return;
+    if (!t || t.startsWith("```") || /^\|?[\s:|-]*-[\s:|-]*\|?$/.test(t)) return;
     let cells;
     if (raw.includes("\t")) cells = raw.split("\t");
     else if (t.includes("|")) cells = t.replace(/^\|/, "").replace(/\|$/, "").split("|");
-    else cells = t.split(",");
+    else {
+      if (t.split(/\s+/)[0] === BOOKING_HEADER[0]) return;
+      cells = t.split(",");
+      if (cells.length < BOOKING_HEADER.length) cells = spacedCells(t, byLabel, byHolder) ?? cells;
+    }
     cells = cells.map((c) => c.trim());
     if (cells[0] === BOOKING_HEADER[0]) return;
     const fail = (reason) => errors.push({ line, text: t, reason });

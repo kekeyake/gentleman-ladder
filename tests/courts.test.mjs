@@ -59,6 +59,50 @@ test("머리줄·빈 줄 무시, 쉼표 구분, 시각·금액 표기", () => {
   assert.equal(rows[1].status, "canceled");
 });
 
+test("탭이 공백으로 바뀐 표도 같은 결과", () => {
+  const spaced = (line) => line.replace(/\t+/g, " ");
+  const strip = (r) => r.rows.map((x) => ({ ...x, line: 0 }));
+  const text = `\`\`\`tsv\n${BOOKING_HEADER.join(" ")}\n${spaced(tsv)}\n\`\`\``;
+  const got = parseBookingTable(text, accounts);
+  assert.deepEqual(got.errors, []);
+  assert.deepEqual(strip(got), [{ ...expected, line: 0 }]);
+  // 빈 칸(계정, 예약자, 예약번호, 신청일)과 이름·명칭 안의 공백
+  const variants = [
+    [tsv.replace("클럽A", ""), {}],
+    [tsv.replace("홍길동", "홍 길동"), { holder: "홍 길동" }],
+    [tsv.replace("홍길동", "홍 길동").replace("클럽A", ""), { holder: "홍 길동" }],
+    [tsv.replace("홍길동\t클럽A", "팀클럽"), { holder: "", account_id: "acc-t" }],
+    [tsv.replace("342296", ""), { booking_no: null }],
+    [tsv.replace(/\t2026-11-25$/, ""), { applied_on: null }],
+    [tsv.replace("2,500", "2500"), {}],
+  ];
+  for (const [line, change] of variants) {
+    const r = parseBookingTable(spaced(line), accounts);
+    assert.deepEqual(r.errors, [], line);
+    assert.deepEqual(strip(r), [{ ...expected, ...change, line: 0 }]);
+  }
+  const named = accounts.map((a) => (a.id === "acc-a" ? { ...a, label: "클럽 A 2" } : a));
+  assert.deepEqual(strip(parseBookingTable(spaced(tsv.replace("클럽A", "클럽 A 2")), named)), [{ ...expected, line: 0 }]);
+});
+
+test("공백으로 바뀐 표도 틀린 줄은 저장하지 않는다", () => {
+  const bad = (line) => {
+    const r = parseBookingTable(line, accounts);
+    assert.equal(r.rows.length, 0, line);
+    return r.errors[0].reason;
+  };
+  assert.match(bad("홍길동 클럽A 342296 2026-12-31 20 22 2500 결제완료 2026-11-25"), /칸/);
+  assert.match(bad("홍길동 클럽B 342296 2026-12-31 20 22 3 2500 결제완료 2026-11-25"), /예약자 불일치/);
+  assert.match(bad("박모름 클럽A 342296 2026-12-31 20 22 3 2500 결제완료 2026-11-25"), /대응표에 없는/);
+  assert.match(bad("클럽A 342296 2026-12-31 20 22 3 2500 결제완료 2026-11-25"), /예약자 이름이 없습니다/);
+  assert.match(bad("홍길동 클럽A 342296 2026-12-31 20 22 3 2500 대기 2026-11-25"), /상태/);
+  assert.match(bad("홍길동 클럽A 342296 12/31 20 22 3 2500 결제완료 2026-11-25"), /날짜/);
+});
+
+test("요청문은 코드 블록으로 답하게 한다", () => {
+  assert.match(bookingPrompt(accounts), /코드 블록 하나로만/);
+});
+
 test("오류 줄", () => {
   const bad = (line) => parseBookingTable(line, accounts).errors;
   assert.match(bad("박모름\t\t1\t2026-12-03\t20\t22\t4\t2500\t결제완료\t2026-11-25")[0].reason, /예약자/);
