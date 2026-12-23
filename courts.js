@@ -21,7 +21,8 @@ export function refundFor({ amount, play_date, canceled_on, applied_on, reason }
 // 예약자 이름 비교는 공백(중간 포함)을 모두 무시한다.
 const nameKey = (s) => String(s ?? "").replace(/\s+/g, "");
 
-// 클럽 비용이 아닌 계정(club_expense=false, 예: 클럽 밖 모임이 쓰는 코트)은 돈 계산·캡처 등록에서 뺀다.
+// 클럽 돈이 나가지 않는 계정(club_expense=false). 다른 계정이 예약해 줄 뿐 우리 모임이 쓰는 코트이므로
+// 돈 계산·캡처 등록에서만 빼고, 코트 판과 회원 달력에는 보인다.
 export const isClubExpense = (account) => account?.club_expense !== false;
 
 export function bookingPrompt(accounts) {
