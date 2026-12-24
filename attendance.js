@@ -1,4 +1,4 @@
-// 출석 집계(순수 모듈). 마감됐고 취소되지 않은 모임만, 모임 수와 참석 수 모두 날짜 단위로 센다.
+// 출석 집계(순수 모듈). 공개(shared)되고 마감됐고 취소되지 않은 모임만(비공개 모임은 회원 화면에 오지 않는다), 모임 수와 참석 수 모두 날짜 단위로 센다.
 export const ATTENDANCE_FROM = "2026-12-24";
 
 // 첫 기간은 2026-12-24~2027-12-31, 2028년부터는 해마다 1월 1일~12월 31일.
@@ -20,7 +20,7 @@ export function attendanceRanking({ players, meetings, matches }, today) {
   const attended = new Map();
   for (const meeting of meetings) {
     const date = meeting.meeting_date;
-    if (!meeting.closed || meeting.cancellation_reason || date < from || date > to) continue;
+    if (!meeting.shared || !meeting.closed || meeting.cancellation_reason || date < from || date > to) continue;
     dates.add(date);
     for (const id of played.get(meeting.id) ?? meeting.roster ?? []) {
       (attended.get(id) ?? attended.set(id, new Set()).get(id)).add(date);

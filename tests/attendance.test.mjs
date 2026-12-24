@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { attendancePeriod, attendanceRanking } from "../attendance.js";
 
 const players = ["가", "나", "다", "라", "마"].map(id => ({ id, nickname: id, kind: "member", archived: false }));
-const meeting = (id, date, roster, extra = {}) => ({ id, meeting_date: date, roster, closed: true, ...extra });
+const meeting = (id, date, roster, extra = {}) => ({ id, meeting_date: date, roster, closed: true, shared: true, ...extra });
 const match = (meeting_id, [a1, a2, b1, b2], canceled = false) => ({ meeting_id, a1, a2, b1, b2, canceled });
 const run = (meetings, matches = [], today = "2027-06-01", list = players) =>
   attendanceRanking({ players: list, meetings, matches }, today);
@@ -28,6 +28,12 @@ test("2027-12-31과 2028-01-01 경계", () => {
   assert.equal(counts(run(meetings, [], "2027-12-31"))["나"], 0);
   assert.equal(counts(run(meetings, [], "2028-01-01"))["가"], 0);
   assert.equal(counts(run(meetings, [], "2028-01-01"))["나"], 1);
+});
+
+test("비공개 모임은 세지 않는다", () => {
+  const result = run([meeting("x", "2027-01-02", ["가"], { shared: false })]);
+  assert.equal(result.total, 0);
+  assert.equal(counts(result)["가"], 0);
 });
 
 test("취소 모임과 마감 전 모임은 세지 않는다", () => {
