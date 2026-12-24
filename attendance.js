@@ -1,7 +1,7 @@
 // 출석 집계(순수 모듈). 공개(shared)되고 마감됐고 취소되지 않은 모임만(비공개 모임은 회원 화면에 오지 않는다), 모임 수와 참석 수 모두 날짜 단위로 센다.
-export const ATTENDANCE_FROM = "2026-12-03";
+export const ATTENDANCE_FROM = "2026-11-05";
 
-// 첫 기간은 앱의 첫 모임 날짜(2026-12-03)~2027-12-31, 2028년부터는 해마다 1월 1일~12월 31일.
+// 첫 기간은 2026-11-05(앱에 없던 11월 모임도 출석만 기록으로 넣는다)~2027-12-31, 2028년부터는 해마다 1월 1일~12월 31일.
 export function attendancePeriod(today) {
   const year = Number(String(today).slice(0, 4));
   return year < 2028 ? { from: ATTENDANCE_FROM, to: "2027-12-31" } : { from: `${year}-01-01`, to: `${year}-12-31` };
