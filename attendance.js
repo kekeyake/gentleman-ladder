@@ -45,10 +45,13 @@ export function attendanceRanking({ players, meetings, matches }, today) {
 export const isPlannedMeeting = (meeting, matches) => Boolean(meeting.shared) && !meeting.closed && !meeting.cancellation_reason &&
   !matches.some(match => match.meeting_id === meeting.id && !match.canceled);
 
-// 처음 보여줄 모임: 오늘 이후 가장 가까운 모임, 없으면 가장 최근 모임. 취소된 모임은 다른 후보가 없을 때만.
-export function defaultMeetingId(meetings, today) {
-  const active = meetings.filter(meeting => !meeting.cancellation_reason);
-  const order = [...(active.length ? active : meetings)].sort((a, b) =>
-    a.meeting_date.localeCompare(b.meeting_date) || String(a.starts_at ?? "").localeCompare(String(b.starts_at ?? "")));
-  return (order.find(meeting => meeting.meeting_date >= today) ?? order.at(-1))?.id ?? null;
+// 처음 보여줄 모임: 오늘 이후 가장 가까운 모임, 없으면 취소되지 않은 가장 최근 모임(그것도 없으면 취소 모임).
+// 회원 화면(member)은 오늘 이후의 취소 공지도 후보이고, 같은 날짜면 진행하는 모임을 먼저 고른다.
+export function defaultMeetingId(meetings, today, member = false) {
+  const off = meeting => Number(Boolean(meeting.cancellation_reason));
+  const order = [...meetings].sort((a, b) => a.meeting_date.localeCompare(b.meeting_date) || off(a) - off(b) ||
+    String(a.starts_at ?? "").localeCompare(String(b.starts_at ?? "")));
+  const active = order.filter(meeting => !off(meeting));
+  const next = (member ? order : active).find(meeting => meeting.meeting_date >= today);
+  return (next ?? active.at(-1) ?? order.at(-1))?.id ?? null;
 }

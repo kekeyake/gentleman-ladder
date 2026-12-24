@@ -108,5 +108,11 @@ test("첫 화면: 오늘 이후 가장 가까운 모임, 없으면 최근, 취�
   assert.equal(defaultMeetingId(list, "2027-02-01"), "far");
   assert.equal(defaultMeetingId([list[0], list[3]], "2027-01-20"), "past");
   assert.equal(defaultMeetingId([list[3]], "2027-01-20"), "off");
+  // 회원: 오늘 이후의 취소 공지도 후보, 같은 날짜면 진행하는 모임, 이후가 없으면 취소 아닌 최근 모임.
+  assert.equal(defaultMeetingId(list, "2027-01-20", true), "off");
+  assert.equal(defaultMeetingId([...list, m("same", "2027-01-20", { starts_at: "21:00" })], "2027-01-20", true), "same");
+  assert.equal(defaultMeetingId(list, "2027-02-01", true), "far");
+  assert.equal(defaultMeetingId([list[0], list[3]], "2027-01-21", true), "past");
+  assert.equal(defaultMeetingId([list[3]], "2027-02-01", true), "off");
   assert.equal(defaultMeetingId([], "2027-01-20"), null);
 });
