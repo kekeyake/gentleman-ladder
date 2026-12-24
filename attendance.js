@@ -1,0 +1,42 @@
+// 출석 집계(순수 모듈). 마감됐고 취소되지 않은 모임만, 모임 수와 참석 수 모두 날짜 단위로 센다.
+export const ATTENDANCE_FROM = "2026-12-24";
+
+// 첫 기간은 2026-12-24~2027-12-31, 2028년부터는 해마다 1월 1일~12월 31일.
+export function attendancePeriod(today) {
+  const year = Number(String(today).slice(0, 4));
+  return year < 2028 ? { from: ATTENDANCE_FROM, to: "2027-12-31" } : { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+// 경기가 있는 모임은 경기에 나온 사람, 없는 모임은 참가 명단이 출석이다.
+export function attendanceRanking({ players, meetings, matches }, today) {
+  const { from, to } = attendancePeriod(today);
+  const played = new Map();
+  for (const match of matches) {
+    if (match.canceled) continue;
+    const ids = played.get(match.meeting_id) ?? played.set(match.meeting_id, new Set()).get(match.meeting_id);
+    for (const id of [match.a1, match.a2, match.b1, match.b2]) ids.add(id);
+  }
+  const dates = new Set();
+  const attended = new Map();
+  for (const meeting of meetings) {
+    const date = meeting.meeting_date;
+    if (!meeting.closed || meeting.cancellation_reason || date < from || date > to) continue;
+    dates.add(date);
+    for (const id of played.get(meeting.id) ?? meeting.roster ?? []) {
+      (attended.get(id) ?? attended.set(id, new Set()).get(id)).add(date);
+    }
+  }
+  const rows = players
+    .filter(player => !player.archived && player.kind !== "guest" && player.is_guest !== true)
+    .map(player => {
+      const days = [...attended.get(player.id) ?? []].sort();
+      return { id: player.id, nickname: player.nickname, count: days.length, last: days.at(-1) ?? null };
+    })
+    .sort((a, b) => b.count - a.count || a.nickname.localeCompare(b.nickname, "ko"));
+  let rank = 0;
+  rows.forEach((row, index) => {
+    if (row.count !== rows[index - 1]?.count) rank = index + 1;
+    row.rank = row.count ? rank : null;
+  });
+  return { from, total: dates.size, rows };
+}
