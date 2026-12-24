@@ -10,13 +10,13 @@ const run = (meetings, matches = [], today = "2027-06-01", list = players) =>
 const counts = result => Object.fromEntries(result.rows.map(row => [row.id, row.count]));
 
 test("기간: 첫 기간과 2028년부터", () => {
-  assert.deepEqual(attendancePeriod("2026-12-24"), { from: "2026-12-24", to: "2027-12-31" });
-  assert.deepEqual(attendancePeriod("2027-12-31"), { from: "2026-12-24", to: "2027-12-31" });
+  assert.deepEqual(attendancePeriod("2026-12-03"), { from: "2026-12-03", to: "2027-12-31" });
+  assert.deepEqual(attendancePeriod("2027-12-31"), { from: "2026-12-03", to: "2027-12-31" });
   assert.deepEqual(attendancePeriod("2028-01-01"), { from: "2028-01-01", to: "2028-12-31" });
 });
 
 test("시작일 전 모임은 빼고 시작일부터 센다", () => {
-  const result = run([meeting("x", "2026-12-23", ["가"]), meeting("y", "2026-12-24", ["나"])]);
+  const result = run([meeting("x", "2026-12-02", ["가"]), meeting("y", "2026-12-03", ["나"])]);
   assert.equal(result.total, 1);
   assert.equal(counts(result)["가"], 0);
   assert.equal(counts(result)["나"], 1);
