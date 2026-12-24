@@ -1358,6 +1358,10 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 /* 래더 조건이 안 되는 모임의 안내 한 줄 */
 .ladder-notice { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--control-line); background: var(--canvas); color: var(--ink); }
 
+/* 예정 모임 */
+.unconfirmed { border-color: var(--primary); }
+.unconfirmed .row { margin-top: 8px; }
+
 /* 모임 폼의 코트 선택 */
 .court-picker { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; min-width: 0; }
 .court-picker legend { font-size: .875rem; font-weight: 700; }
@@ -1373,6 +1377,7 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .meeting-kind legend { margin-bottom: 6px; font-weight: 700; }
 .attendance-fields[hidden], .attendance-cans[hidden] { display: none; }
 .new-ball { display: flex; width: fit-content; }
+.new-ball[hidden] { display: none; }
 .attendance-names li { padding: 10px 0; }
 .rating-controls .rating-sort { grid-column: 1 / -1; }
 .attendance-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

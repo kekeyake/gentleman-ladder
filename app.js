@@ -2,7 +2,7 @@ import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, p
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays, splitCourts, joinCourts, bookedCourtNames } from "./courts.js?v=9";
-import { attendanceRanking } from "./attendance.js?v=3";
+import { attendanceRanking, isPlannedMeeting, defaultMeetingId } from "./attendance.js?v=5";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
 const key = "sb_publishable_2w9fOOMqsizHsaVqLBSNyg_qbF88XXL";
@@ -137,6 +137,7 @@ const byMeeting = id => data.matches.filter(match => match.meeting_id === id && 
 const isScored = match => match.score_a !== null;
 // 대진 없이 출석만 남긴 모임: 마감됐고 취소되지 않았으며 취소되지 않은 경기가 없다.
 const attendanceOnly = meeting => Boolean(meeting.closed) && !meeting.cancellation_reason && !byMeeting(meeting.id).length;
+const planned = meeting => isPlannedMeeting(meeting, data.matches);
 let ratingCache = null;
 function ratingDetails() {
   if (ratingCache?.source !== data) ratingCache = { source: data, details: calculateRatingDetails(data) };
@@ -529,7 +530,7 @@ async function load() {
   }
   [balls, tennistown, ledger, courtSchedule] = await Promise.all([loadBalls(), loadTennistown(), loadLedger(), loadCourtSchedule()]);
   if (!data.meetings.some(meeting => meeting.id === selected)) {
-    selected = data.meetings[0]?.id ?? null;
+    selected = defaultMeetingId(data.meetings, today(), !admin);
     selectedRound = null;
     if (!admin && params.has("meeting")) message("이 모임은 아직 공유되지 않았거나 링크가 변경되었습니다.");
   }
@@ -1191,6 +1192,7 @@ function cancelTargets(meeting, round = null) {
 }
 
 function matchList(meeting, editable) {
+  if (!editable && planned(meeting)) return `<section class="panel" id="match-list"><p class="muted">${meeting.meeting_date < today() ? "출석을 확인하고 있어요" : "아직 대진이 없어요"}</p></section>`;
   if (attendanceOnly(meeting)) return '<section class="panel" id="match-list"><p class="muted">대진 없이 진행한 모임</p></section>';
   const matches = byMeeting(meeting.id).sort(sortMatches);
   const rounds = new Map();
@@ -1271,7 +1273,7 @@ function meetingRoster(meeting) {
   const players = [...new Set(ids)].sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"));
   const ratings = new Map(calculateRatings().map(player => [player.id, player]));
   const todayChanges = id => matches.map(match => matchChange(match, id)).filter(Boolean);
-  if (attendanceOnly(meeting)) return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
+  if (attendanceOnly(meeting) || planned(meeting)) return `<details class="meeting-roster"><summary>${rosterLabel(meeting)} · ${players.length}명</summary>
     <ul class="meeting-roster-list attendance-names">${players.map(id => `<li><span class="roster-player-name">${matchPlayerName(id)}</span></li>`).join("")}</ul></details>`;
   return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
     ${players.length ? `<ul class="meeting-roster-list">${players.map(id => {
@@ -1323,7 +1325,7 @@ function publicMeetingBar(meeting) {
   const next = ordered[index + 1];
   const time = meetingTime(meeting);
   const status = meeting.cancellation_reason ? meetingCanceledBadge
-    : `<span class="badge live">${meeting.closed ? "종료" : "대진 공개"}</span>`;
+    : `<span class="badge live">${meeting.closed ? "종료" : !planned(meeting) ? "대진 공개" : meeting.meeting_date >= today() ? "예정" : "출석 확인 중"}</span>`;
   return `<div class="meeting-bar">
       <button type="button" class="secondary meeting-step" data-meeting-step="${previous?.id ?? ""}" aria-label="이전 모임${previous ? " " + escapeHtml(meetingDateText(previous)) : ""}"${previous ? "" : " disabled"}>‹</button>
       <button type="button" class="meeting-date" data-public-sheet="calendar" aria-label="모임 날짜 ${escapeHtml(meetingDateText(meeting))}, 달력에서 다른 모임 고르기">
@@ -1340,6 +1342,8 @@ function rosterPlayers(meeting) {
   return [...new Set(ids)];
 }
 
+const rosterLabel = meeting => planned(meeting) && meeting.meeting_date >= today() ? "참가 예정" : "참가 명단";
+
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
@@ -1347,11 +1351,11 @@ function publicView() {
   const sheet = '<dialog id="public-sheet" class="public-sheet" aria-labelledby="public-sheet-title"></dialog>';
   if (meeting.cancellation_reason) return `<section class="panel stack public-meeting">${bar}
     ${meetingCancellationNotice(meeting)}</section>${sheet}`;
-  const ballButton = balls && !meeting.closed
+  const ballButton = balls && !meeting.closed && !planned(meeting)
     ? `<button type="button" class="secondary" data-public-sheet="balls">새 공 추가</button>` : "";
   return `<section class="panel stack public-meeting">${bar}
       <div class="meeting-tools">
-        <button type="button" class="secondary" data-public-sheet="roster">참가 명단 ${rosterPlayers(meeting).length}명</button>
+        <button type="button" class="secondary" data-public-sheet="roster">${rosterLabel(meeting)} ${rosterPlayers(meeting).length}명</button>
         ${ballButton}
         ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">대회 출전</button>' : ""}
         ${data.players.length ? '<button type="button" class="secondary" data-profile-ranking>랭킹</button>' : ""}
@@ -1415,7 +1419,7 @@ function courtScheduleList(days) {
 function rosterSheet(meeting) {
   const html = meetingRoster(meeting);
   const list = html.slice(html.indexOf("</summary>") + "</summary>".length, html.lastIndexOf("</details>"));
-  return sheetFrame(`참가 명단 ${rosterPlayers(meeting).length}명`, list);
+  return sheetFrame(`${rosterLabel(meeting)} ${rosterPlayers(meeting).length}명`, list);
 }
 
 function ballSheet(meeting) {
@@ -2240,7 +2244,8 @@ function meetingPanel() {
       <label class="field">장소<input name="venue" value="학익배수지" maxlength="100" required></label>
       ${meetingScheduleFields({ starts_at: "20:00", ends_at: "22:00", courts }, courts.length > 0)}
     </div><p class="meta" data-kind-only="matches">등록된 클럽원은 기본으로 포함됩니다. 불참자와 게스트는 참가 명단에서 조정하세요.</p>
-    <fieldset class="stack attendance-fields" data-kind-only="attendance" hidden disabled>${attendanceFields({ courts, roster: [] })}</fieldset>
+    <fieldset class="stack attendance-fields" data-kind-only="attendance" hidden disabled>${attendanceFields({ courts, roster: [] })}
+      <p class="meta planned-note" hidden>모임이 끝나면 출석을 확정해 주세요</p></fieldset>
     <button>모임 만들기</button></form></section>`;
 }
 
@@ -2259,7 +2264,7 @@ function attendanceFields(meeting) {
     ${escapeHtml(player.nickname)}${player.archived ? " · 보관" : ""}</label>`;
   const counts = meeting.id ? Object.fromEntries(meeting.courts.map(court => [court, courtBallCount(meeting, court)])) : {};
   const provided = Object.values(counts).some(count => count > 0);
-  return `<div><strong>참석한 클럽원</strong>
+  return `<div><strong class="attendance-title">참석한 클럽원</strong>
       <div class="chips">${members.map(chip).join("") || '<span class="muted">등록된 클럽원이 없습니다.</span>'}</div></div>
     ${guests.length ? `<details${guests.some(player => meeting.roster.includes(player.id)) ? " open" : ""}><summary>게스트 (출석 집계에서 빠집니다)</summary>
       <div class="chips">${guests.map(chip).join("")}</div></details>` : ""}
@@ -2280,14 +2285,48 @@ function attendancePayload(form, element, courts) {
   return { roster, ball_usage };
 }
 
+// 새 모임 폼: 출석만 기록에서 미래 날짜를 고르면 예정 모임이다. 새 공 칸은 확정할 때 고른다.
+const isFutureDate = date => Boolean(date) && date > today();
+function syncNewMeeting(form) {
+  const attendance = form.elements.namedItem("kind").value === "attendance";
+  const future = attendance && isFutureDate(form.elements.namedItem("date").value);
+  form.querySelector("button:not([type])").textContent = !attendance ? "모임 만들기" : future ? "예정 모임 저장" : "출석 저장";
+  form.querySelector(".attendance-title").textContent = future ? "참석 예정" : "참석한 클럽원";
+  form.querySelector(".planned-note").hidden = !future;
+  const newBall = form.elements.namedItem("new_ball");
+  newBall.disabled = future;
+  newBall.closest(".new-ball").hidden = future;
+  const cans = form.querySelector(".attendance-cans");
+  cans.hidden = cans.disabled = future || !newBall.checked;
+}
+
 // 출석만 기록은 저장하면 삭제 말고는 날짜를 못 바꾸므로 날짜와 인원을 한 번 확인한다. 입력 오류는 저장 단계에서 알린다.
-function confirmAttendance(action, form) {
-  const date = String(form.get("date") ?? "");
+function confirmAttendance(action, form, id) {
   const count = form.getAll("player").length;
-  if (action !== "meeting" || form.get("kind") !== "attendance" || !date || date > today() || !count) return true;
+  if (action === "attendance-confirm") {
+    const meeting = data.meetings.find(item => item.id === id);
+    return !meeting || !count || window.confirm(`${meetingDateText(meeting)} 출석을 ${count}명으로 확정할까요?`);
+  }
+  const date = String(form.get("date") ?? "");
+  if (action !== "meeting" || form.get("kind") !== "attendance" || !date || !count) return true;
   const duplicate = data.meetings.some(meeting => meeting.meeting_date === date)
     ? "\n같은 날짜에 모임이 이미 있습니다." : "";
-  return window.confirm(`${meetingDateText({ meeting_date: date })} 출석 ${count}명을 저장할까요?${duplicate}`);
+  const question = isFutureDate(date) ? `예정 모임을 저장할까요? 참석 예정 ${count}명` : `출석 ${count}명을 저장할까요?`;
+  return window.confirm(`${meetingDateText({ meeting_date: date })} ${question}${duplicate}`);
+}
+
+// 예정 모임의 출석 확정. 모임 날짜 전에는 누를 수 없다.
+function attendanceConfirmPanel(meeting) {
+  return `<section class="panel stack attendance-confirm"><h2>출석 확정</h2>${isFutureDate(meeting.meeting_date)
+    ? `<p class="meta">${meetingDateText(meeting)}부터 확정할 수 있어요.</p><button type="button" disabled>출석 확정</button>`
+    : `<form class="stack" data-action="attendance-confirm" data-id="${meeting.id}">${attendanceFields(meeting)}<button>출석 확정</button></form>`}</section>`;
+}
+
+// 날짜가 지났는데 출석을 확정하지 않은 예정 모임.
+function unconfirmedNotice() {
+  const overdue = meetingsByDate().filter(meeting => meeting.meeting_date < today() && planned(meeting));
+  return overdue.length ? `<section class="panel unconfirmed" role="status"><strong>출석을 확정하지 않은 모임이 있어요</strong>
+    <div class="row">${overdue.map(meeting => `<button type="button" class="secondary" data-click="goto-meeting" data-id="${meeting.id}">${meetingDateText(meeting)}</button>`).join("")}</div></section>` : "";
 }
 
 function attendanceEditor(meeting) {
@@ -2766,7 +2805,7 @@ function adminView() {
 
 function adminMeetingView() {
   const meeting = data.meetings.find(item => item.id === selected);
-  if (!meeting || creatingMeeting) return meetingPanel();
+  if (!meeting || creatingMeeting) return unconfirmedNotice() + meetingPanel();
   const canceled = Boolean(meeting.cancellation_reason);
   const tabs = meetingTabs.map(([key, label]) => `<button type="button" data-meeting-tab="${key}" aria-pressed="${key === meetingTab}">${label}</button>`).join("");
   const canceledNotice = `<p class="muted">취소된 모임입니다. 일정 탭에서 취소 내용을 확인하세요.</p>`;
@@ -2779,7 +2818,7 @@ function adminMeetingView() {
         ? matchList(meeting, true) + automaticSchedulePanel(meeting) + addMatchPanel(meeting)
         : automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)
   }[meetingTab]();
-  return `<section class="panel stack meeting-head">
+  return `${unconfirmedNotice()}<section class="panel stack meeting-head">
       <div class="meeting-head-select">${meetingSelector()}
         <button type="button" class="secondary" data-click="new-meeting">새 모임</button></div>
       <div class="row">${meetingSchedule(meeting)}${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>'
@@ -2788,10 +2827,10 @@ function adminMeetingView() {
       <div class="meeting-actions" role="group" aria-label="모임 관리">
       <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
       ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">링크 복사</button>` : ""}
-      ${meeting.closed ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
+      ${meeting.closed || planned(meeting) ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>
     </section>
-    ${attendanceOnly(meeting) ? attendanceEditor(meeting) : `<div class="meeting-tabs" role="group" aria-label="모임 화면">${tabs}</div>
+    ${attendanceOnly(meeting) ? attendanceEditor(meeting) : `${planned(meeting) ? attendanceConfirmPanel(meeting) : ""}<div class="meeting-tabs" role="group" aria-label="모임 화면">${tabs}</div>
     <div class="meeting-tab-body stack">${body}</div>`}`;
 }
 
@@ -3181,7 +3220,7 @@ root.addEventListener("change", event => {
       part.hidden = part.dataset.kindOnly !== value;
       if (part.tagName === "FIELDSET") part.disabled = part.hidden;
     }
-    form.querySelector("button:not([type])").textContent = value === "attendance" ? "출석 저장" : "모임 만들기";
+    syncNewMeeting(form);
     return;
   }
   if (event.target.name === "court" || event.target.name === "other_court") {
@@ -3198,6 +3237,7 @@ root.addEventListener("change", event => {
   }
   if (event.target.name === "date" && event.target.form?.dataset.action === "meeting") {
     applyBookedCourts(event.target.form);
+    syncNewMeeting(event.target.form);
     return;
   }
   if (event.target.name === "new_ball") {
@@ -3391,7 +3431,7 @@ root.addEventListener("submit", event => {
     }, "모임을 취소했습니다.");
     return;
   }
-  if (!confirmPartnerRemoval(action, form, event.target.dataset) || !confirmAttendance(action, form)) return;
+  if (!confirmPartnerRemoval(action, form, event.target.dataset) || !confirmAttendance(action, form, id)) return;
   run(event.submitter, async () => {
     if (action === "public-positions") {
       const match = data.matches.find(item => item.id === id);
@@ -3602,15 +3642,30 @@ root.addEventListener("submit", event => {
       const schedule = schedulePayload(form);
       let extra = { roster: data.players.filter(player => player.kind === "member" && !player.archived).map(player => player.id) };
       if (form.get("kind") === "attendance") {
-        if (text("date") > today()) throw new Error("출석만 기록은 오늘까지의 날짜만 저장할 수 있습니다.");
-        // 요청 한 번으로 공개·마감까지 끝내 중간 상태를 남기지 않는다.
-        extra = { ...attendancePayload(form, event.target, schedule.courts), shared: true, closed: true };
+        // 요청 한 번으로 공개(지난 날짜는 마감까지)를 끝내 중간 상태를 남기지 않는다. 미래 날짜는 새 공 칸이 꺼져 있어 모두 0캔이다.
+        extra = { ...attendancePayload(form, event.target, schedule.courts), shared: true, closed: !isFutureDate(text("date")) };
       }
       const [meeting] = await post("meetings", { meeting_date: text("date"), venue: text("venue"), ...schedule, ...extra });
       selected = meeting.id;
       selectedRound = null;
       creatingMeeting = false;
       meetingTab = "roster";
+    }
+    if (action === "attendance-confirm") {
+      const before = data.meetings.find(item => item.id === id);
+      const roster = form.getAll("player");
+      // 입력을 지우지 않도록 다시 읽기 전에 먼저 알린다.
+      if (before?.fixed_pairs?.some(player => !roster.includes(player))) {
+        throw new Error("고정 페어에 든 사람을 빼려면 참가 명단 탭에서 고정 페어를 먼저 해제하세요.");
+      }
+      attendancePayload(form, event.target, before?.courts ?? []);
+      await load();
+      const meeting = data.meetings.find(item => item.id === id);
+      if (meeting && byMeeting(id).length) throw new Error("그 사이 대진이 생겨 출석 확정을 멈췄습니다. 대진을 확인하고 모임 마감을 사용하세요.");
+      if (!meeting || !planned(meeting) || isFutureDate(meeting.meeting_date) || String(meeting.courts) !== String(before.courts)) {
+        throw new Error("모임이 그 사이 바뀌었습니다. 다시 확인해 주세요.");
+      }
+      await update("meetings", id, { ...attendancePayload(form, event.target, meeting.courts), closed: true }, "&closed=eq.false");
     }
     if (action === "attendance-edit") {
       const meeting = data.meetings.find(item => item.id === id);
@@ -4158,6 +4213,15 @@ root.addEventListener("click", event => {
   if (click === "delete-meeting") {
     if (!meeting || !window.confirm(`${meeting.meeting_date} · ${meeting.venue} 모임을 영구 삭제할까요? 저장된 대진도 함께 삭제되며 복구할 수 없습니다.`)) return;
     run(button, () => manageMeeting(id, "delete"), "모임을 삭제했습니다.");
+    return;
+  }
+  if (click === "goto-meeting") {
+    selected = id;
+    selectedRound = null;
+    correctionMatchId = undefined;
+    creatingMeeting = false;
+    render();
+    root.querySelector("#meeting-select")?.focus();
     return;
   }
   if (click === "delete-attendance") {
