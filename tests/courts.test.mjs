@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   refundFor, BOOKING_HEADER, bookingPrompt, parseBookingTable, diffBookings, importPayload, bookingFlag, monthSummary,
-  courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, EXTRA_COURT, publicCourtDays,
+  courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, EXTRA_COURT, publicCourtDays, splitCourts, joinCourts, bookedCourtNames,
 } from "../courts.js";
 
 const accounts = [
@@ -383,4 +383,27 @@ test("회원 달력: 날짜별로 같은 시간대의 코트를 묶고 다른 �
     { date: "2027-01-13", slots: [{ starts_at: "20:00", ends_at: "22:00", courts: [5] }] },
   ]);
   assert.deepEqual(publicCourtDays([], "2027-01"), []);
+});
+
+test("모임 코트: 저장된 이름 나누고 합치면 그대로", () => {
+  for (const saved of [["3코트", "4코트"], ["5코트", "3번"], ["1코트", "4코트"], ["A", "B"], ["3코트", "3번"]]) {
+    const { boxes, others } = splitCourts(saved);
+    const checked = boxes.filter(box => box.checked).map(box => box.value);
+    assert.deepEqual(joinCourts(checked, others.join(", "), saved), saved);
+  }
+  assert.deepEqual(splitCourts(["1코트", "4번"]).others, ["1코트"]);
+  assert.deepEqual(splitCourts(["1코트", "4번"]).boxes.filter(b => b.checked).map(b => b.value), ["4번"]);
+});
+
+test("모임 코트: 합칠 때 공백·빈 칸·중복 제거", () => {
+  assert.deepEqual(joinCourts(["4코트"], " 1코트 ,, 4코트, 1코트"), ["4코트", "1코트"]);
+  assert.deepEqual(joinCourts([], " , "), []);
+});
+
+test("모임 코트: 예약된 코트는 취소 제외, 번호순, 한 번만", () => {
+  const b = (play_date, court, status = "paid") => ({ play_date, court, status });
+  const list = [b("2027-01-07", 5), b("2027-01-07", 1), b("2027-01-07", 5), b("2027-01-07", 4, "canceled"), b("2027-01-14", 3, "canceled")];
+  assert.deepEqual(bookedCourtNames(list, "2027-01-07"), ["1코트", "5코트"]);
+  assert.deepEqual(bookedCourtNames(list, "2027-01-14"), []);
+  assert.deepEqual(bookedCourtNames([], "2027-01-07"), []);
 });

@@ -281,3 +281,35 @@ export function publicCourtDays(rows, month) {
     }),
   }));
 }
+
+// ── 모임 폼의 코트 선택(모임의 courts는 이름 문자열 배열) ──
+export const MEETING_COURTS = [3, 4, 5];
+export const courtName = (number) => `${number}코트`;
+
+// "3코트"·"3번"·"3"처럼 3·4·5번으로 읽히면 그 번호, 아니면 null.
+const courtNumber = (name) => {
+  const number = Number(/^\s*(\d+)\s*(?:번\s*코트|번|코트)?\s*$/.exec(name)?.[1]);
+  return MEETING_COURTS.includes(number) ? number : null;
+};
+
+// 저장된 이름을 체크박스(번호별 저장값)와 "다른 코트"로 나눈다. 저장된 표기는 그대로 값으로 쓴다.
+export function splitCourts(names) {
+  const boxes = MEETING_COURTS.map((number) => {
+    const saved = names.find((name) => courtNumber(name) === number);
+    return { number, value: saved ?? courtName(number), checked: saved !== undefined };
+  });
+  const used = new Set(boxes.filter((box) => box.checked).map((box) => box.value));
+  return { boxes, others: names.filter((name) => !used.has(name)) };
+}
+
+// 체크한 이름과 직접 쓴 이름을 합친다. previous에 있던 이름은 그 순서를 지켜, 안 바꾸고 저장하면 배열이 그대로다.
+export function joinCourts(checked, otherText = "", previous = []) {
+  const chosen = new Set([...checked, ...otherText.split(",").map((name) => name.trim()).filter(Boolean)]);
+  return [...new Set([...previous.filter((name) => chosen.has(name)), ...chosen])];
+}
+
+// 그 날짜에 취소되지 않은 예약이 있는 코트 이름(번호순, 중복 제거).
+export function bookedCourtNames(bookings, date) {
+  const numbers = bookings.filter((b) => b.play_date === date && b.status === "paid").map((b) => b.court);
+  return [...new Set(numbers)].sort((a, b) => a - b).map(courtName);
+}
