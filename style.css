@@ -1362,6 +1362,8 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .unconfirmed { border-color: var(--primary); }
 .unconfirmed .row { margin-top: 8px; }
 
+.meeting-delete-row .meeting-danger { color: var(--error-ink); border-color: var(--error-line); }
+
 /* 모임 폼의 코트 선택 */
 .court-picker { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; min-width: 0; }
 .court-picker legend { font-size: .875rem; font-weight: 700; }
