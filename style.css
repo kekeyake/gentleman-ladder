@@ -1358,6 +1358,15 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 /* 래더 조건이 안 되는 모임의 안내 한 줄 */
 .ladder-notice { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--control-line); background: var(--canvas); color: var(--ink); }
 
+/* 모임 폼의 코트 선택 */
+.court-picker { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; min-width: 0; }
+.court-picker legend { font-size: .875rem; font-weight: 700; }
+.court-picker .chips { margin: 6px 0 0; }
+.court-picker .chip { min-height: var(--control-h); }
+.court-picker .court-other { margin-top: 8px; }
+.court-picker .court-other[hidden], .court-note:empty { display: none; }
+.court-note { margin: 6px 0 0; }
+
 /* 출석만 기록과 출석 탭 */
 .meeting-kind, .attendance-fields, .attendance-cans { margin: 0; padding: 0; border: 0; min-width: 0; }
 .meeting-kind { display: flex; flex-wrap: wrap; gap: 8px; }

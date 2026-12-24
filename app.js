@@ -1,7 +1,7 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v14";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=3";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
-import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays } from "./courts.js?v=8";
+import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays, splitCourts, joinCourts, bookedCourtNames } from "./courts.js?v=9";
 import { attendanceRanking } from "./attendance.js?v=3";
 
 const project = "https://iffwhgnmzojaiuclnwxd.supabase.co";
@@ -2224,7 +2224,11 @@ function playerListItem(player) {
     </div></details></li>`;
 }
 
+// 새 모임의 코트 기본값: 그 날짜의 취소되지 않은 예약. 장부를 못 읽었으면 아무것도 고르지 않는다.
+const bookedOn = date => bookedCourtNames(ledger?.courtBookings ?? [], date);
+
 function meetingPanel() {
+  const courts = bookedOn(today());
   return `<section class="panel" id="new-meeting"><div class="row"><h3>새 모임</h3>
     ${data.meetings.length ? '<button type="button" class="secondary" data-click="cancel-new-meeting">취소</button>' : ""}</div>
     <form data-action="meeting" class="stack">
@@ -2234,9 +2238,9 @@ function meetingPanel() {
     <div class="grid">
       <label class="field">날짜<input type="date" name="date" value="${today()}" required></label>
       <label class="field">장소<input name="venue" value="학익배수지" maxlength="100" required></label>
-      ${meetingScheduleFields({ starts_at: "20:00", ends_at: "22:00", courts: ["1코트", "2코트"] })}
+      ${meetingScheduleFields({ starts_at: "20:00", ends_at: "22:00", courts }, courts.length > 0)}
     </div><p class="meta" data-kind-only="matches">등록된 클럽원은 기본으로 포함됩니다. 불참자와 게스트는 참가 명단에서 조정하세요.</p>
-    <fieldset class="stack attendance-fields" data-kind-only="attendance" hidden disabled>${attendanceFields({ courts: ["1코트", "2코트"], roster: [] })}</fieldset>
+    <fieldset class="stack attendance-fields" data-kind-only="attendance" hidden disabled>${attendanceFields({ courts, roster: [] })}</fieldset>
     <button>모임 만들기</button></form></section>`;
 }
 
@@ -2296,17 +2300,58 @@ function attendanceEditor(meeting) {
   </section>`;
 }
 
-function meetingScheduleFields(meeting) {
+function meetingScheduleFields(meeting, booked = false) {
   return `<label class="field">시작<input type="time" name="start" value="${escapeHtml(meeting.starts_at.slice(0, 5))}" required></label>
     <label class="field">종료<input type="time" name="end" value="${escapeHtml(meeting.ends_at.slice(0, 5))}" required></label>
-    <label class="field">코트 이름 또는 번호<input name="courts" value="${escapeHtml(meeting.courts.join(", "))}" required></label>`;
+    ${courtPicker(meeting.courts, booked)}`;
+}
+
+const bookedNote = "예약된 코트를 체크했어요";
+
+function courtPicker(courts, booked) {
+  const { boxes, others } = splitCourts(courts);
+  return `<fieldset class="court-picker"><legend>코트</legend>
+    <div class="chips">${boxes.map(box => `<label class="chip"><input type="checkbox" name="court" value="${escapeHtml(box.value)}"${box.checked ? " checked" : ""}>${box.number}번</label>`).join("")}
+      <label class="chip"><input type="checkbox" name="other_court"${others.length ? " checked" : ""}>다른 코트</label></div>
+    <label class="field court-other"${others.length ? "" : " hidden"}>다른 코트 이름 (쉼표로 구분)<input name="other_courts" placeholder="예: 6코트" value="${escapeHtml(others.join(", "))}"${others.length ? "" : " disabled"}></label>
+    <p class="meta court-note" role="status">${booked ? bookedNote : ""}</p>
+  </fieldset>`;
+}
+
+// 다른 코트 체크에 맞춰 입력칸을 보이고 감춘다.
+function syncOtherCourt(form) {
+  const field = form.querySelector(".court-other");
+  field.hidden = field.querySelector("input").disabled = !form.elements.namedItem("other_court").checked;
+}
+
+// 폼에서 고른 코트 이름. previous는 수정 중인 모임의 저장값(순서 유지).
+const formCourts = (form, previous) => joinCourts(form.getAll("court"), form.has("other_court") ? String(form.get("other_courts") ?? "") : "", previous);
+
+// 새 모임의 캔 수 칸을 고른 코트에 맞춘다. 해제했다가 다시 고른 코트도 입력한 값을 되살린다.
+function syncCourtCans(form) {
+  const cans = form.querySelector(".attendance-cans");
+  form.canValues = { ...form.canValues, ...Object.fromEntries([...cans.querySelectorAll("[data-court]")].map(input => [input.dataset.court, input.value])) };
+  cans.innerHTML = canInputs(formCourts(new FormData(form)), form.canValues);
+}
+
+// 날짜를 바꾸면 예약에 맞춰 다시 고른다. 코트를 직접 바꾼 뒤에는 덮어쓰지 않는다.
+function applyBookedCourts(form) {
+  if (form.courtsTouched) return;
+  const courts = bookedOn(form.elements.namedItem("date").value);
+  const { boxes, others } = splitCourts(courts);
+  for (const input of form.querySelectorAll('input[name="court"]')) input.checked = boxes.some(box => box.checked && box.value === input.value);
+  form.elements.namedItem("other_court").checked = others.length > 0;
+  form.elements.namedItem("other_courts").value = others.join(", ");
+  form.querySelector(".court-note").textContent = courts.length ? bookedNote : "";
+  syncOtherCourt(form);
+  syncCourtCans(form);
 }
 
 function meetingEditForm(meeting) {
   return `<details><summary>모임 정보 수정</summary>
     <form class="stack" data-action="edit-meeting" data-id="${meeting.id}">
       <div class="grid">${meetingScheduleFields(meeting)}</div>
-      <p class="meta">코트는 쉼표로 구분하세요. 대진이 있는 코트는 미기록 대진을 먼저 옮긴 뒤 제외할 수 있습니다.</p>
+      <p class="meta">대진이 있는 코트는 미기록 대진을 먼저 옮긴 뒤 제외할 수 있습니다.</p>
       <button>모임 정보 저장</button>
     </form>
   </details>`;
@@ -2852,11 +2897,11 @@ function scorePayload(form, participant = false) {
   return { score_a: a, score_b: b, tiebreak_points: tiebreak };
 }
 
-function schedulePayload(form) {
-  const courts = [...new Set(form.get("courts").split(",").map(court => court.trim()).filter(Boolean))];
+function schedulePayload(form, previous) {
+  const courts = formCourts(form, previous);
   const starts_at = form.get("start");
   const ends_at = form.get("end");
-  if (!courts.length || courts.length > 8) throw new Error("코트 이름이나 번호를 쉼표로 구분해 1~8개 입력하세요.");
+  if (!courts.length || courts.length > 8) throw new Error("코트를 1~8개 선택하세요. 다른 코트는 쉼표로 구분해 적어 주세요.");
   if (!starts_at || !ends_at || ends_at <= starts_at) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
   return { starts_at, ends_at, courts };
 }
@@ -3139,6 +3184,22 @@ root.addEventListener("change", event => {
     form.querySelector("button:not([type])").textContent = value === "attendance" ? "출석 저장" : "모임 만들기";
     return;
   }
+  if (event.target.name === "court" || event.target.name === "other_court") {
+    const { form } = event.target;
+    if (form?.querySelector(".court-picker")) {
+      syncOtherCourt(form);
+      form.querySelector(".court-note").textContent = "";
+      if (form.dataset.action === "meeting") {
+        form.courtsTouched = true;
+        syncCourtCans(form);
+      }
+      return;
+    }
+  }
+  if (event.target.name === "date" && event.target.form?.dataset.action === "meeting") {
+    applyBookedCourts(event.target.form);
+    return;
+  }
   if (event.target.name === "new_ball") {
     const cans = event.target.form.querySelector(".attendance-cans");
     cans.hidden = cans.disabled = !event.target.checked;
@@ -3159,11 +3220,11 @@ root.addEventListener("change", event => {
 root.addEventListener("input", event => {
   const field = event.target;
   if (field.matches('[data-action="import-schedule"] [name="conditions"]')) aiConditions = field.value;
-  // 새 모임에서 코트 이름을 바꾸면 캔 수 칸도 같은 이름으로 다시 만든다(ball_usage의 키가 courts와 같아야 한다).
-  if (field.name === "courts" && field.form?.dataset.action === "meeting") {
-    const cans = field.form.querySelector(".attendance-cans");
-    const values = Object.fromEntries([...cans.querySelectorAll("[data-court]")].map(input => [input.dataset.court, input.value]));
-    cans.innerHTML = canInputs([...new Set(field.value.split(",").map(court => court.trim()).filter(Boolean))], values);
+  // 다른 코트 이름을 쓰면 새 모임의 캔 수 칸도 같은 이름으로 맞춘다(ball_usage의 키가 courts와 같아야 한다).
+  if (field.name === "other_courts" && field.form?.dataset.action === "meeting") {
+    field.form.courtsTouched = true;
+    field.form.querySelector(".court-note").textContent = "";
+    syncCourtCans(field.form);
     return;
   }
   if (field.matches("[data-score-input]")) {
@@ -3556,7 +3617,7 @@ root.addEventListener("submit", event => {
       if (!meeting || !attendanceOnly(meeting)) throw new Error("대진 없이 마감한 모임만 고칠 수 있습니다.");
       await update("meetings", id, attendancePayload(form, event.target, meeting.courts), "&closed=eq.true");
     }
-    if (action === "edit-meeting") await update("meetings", id, schedulePayload(form));
+    if (action === "edit-meeting") await update("meetings", id, schedulePayload(form, data.meetings.find(item => item.id === id)?.courts));
     if (action === "roster") {
       const roster = form.getAll("player");
       const meeting = data.meetings.find(item => item.id === id);
