@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attendancePeriod, attendanceRanking } from "../attendance.js";
+import { attendancePeriod, attendanceRanking, isPlannedMeeting, defaultMeetingId } from "../attendance.js";
 
 const players = ["가", "나", "다", "라", "마"].map(id => ({ id, nickname: id, kind: "member", archived: false }));
 const meeting = (id, date, roster, extra = {}) => ({ id, meeting_date: date, roster, closed: true, shared: true, ...extra });
@@ -79,4 +79,34 @@ test("동률은 같은 순위·이름순, 0회는 순위 없이 맨 아래", () 
   const result = run([meeting("x", "2027-01-02", ["나", "가", "다"]), meeting("y", "2027-01-09", ["다"])]);
   assert.deepEqual(result.rows.map(row => [row.id, row.rank]),
     [["다", 1], ["가", 2], ["나", 2], ["라", null], ["마", null]]);
+});
+
+test("예정 모임: 공개·마감 전·취소 아님·취소되지 않은 경기 없음", () => {
+  const base = meeting("x", "2027-01-07", [], { closed: false });
+  assert.equal(isPlannedMeeting(base, []), true);
+  assert.equal(isPlannedMeeting(base, [match("x", ["가", "나", "다", "라"], true)]), true);
+  assert.equal(isPlannedMeeting(base, [match("x", ["가", "나", "다", "라"])]), false);
+  assert.equal(isPlannedMeeting(base, [match("y", ["가", "나", "다", "라"])]), true);
+  for (const extra of [{ shared: false }, { closed: true }, { cancellation_reason: "우천" }]) {
+    assert.equal(isPlannedMeeting({ ...base, ...extra }, []), false);
+  }
+});
+
+test("예정 모임은 확정 전에는 출석에 안 들어가고, 확정하면 온 사람만 늘어난다", () => {
+  const planned = meeting("x", "2027-01-07", ["가", "나"], { closed: false });
+  assert.equal(counts(run([planned]))["가"], 0);
+  const confirmed = run([{ ...planned, roster: ["가"], closed: true }]);
+  assert.equal(counts(confirmed)["가"], 1);
+  assert.equal(counts(confirmed)["나"], 0);
+});
+
+test("첫 화면: 오늘 이후 가장 가까운 모임, 없으면 최근, 취소는 마지막 후보", () => {
+  const m = (id, meeting_date, extra = {}) => ({ id, meeting_date, starts_at: "20:00", ...extra });
+  const list = [m("past", "2027-01-07"), m("far", "2027-01-28"), m("near", "2027-01-21"), m("off", "2027-01-20", { cancellation_reason: "우천" })];
+  assert.equal(defaultMeetingId(list, "2027-01-20"), "near");
+  assert.equal(defaultMeetingId(list, "2027-01-21"), "near");
+  assert.equal(defaultMeetingId(list, "2027-02-01"), "far");
+  assert.equal(defaultMeetingId([list[0], list[3]], "2027-01-20"), "past");
+  assert.equal(defaultMeetingId([list[3]], "2027-01-20"), "off");
+  assert.equal(defaultMeetingId([], "2027-01-20"), null);
 });

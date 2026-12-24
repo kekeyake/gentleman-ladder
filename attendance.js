@@ -40,3 +40,15 @@ export function attendanceRanking({ players, meetings, matches }, today) {
   });
   return { from, total: dates.size, rows };
 }
+
+// 예정 모임: 공개됐고 마감 전이며 취소되지 않았고 취소되지 않은 경기가 없다(대진이 모두 취소된 일반 모임도 해당).
+export const isPlannedMeeting = (meeting, matches) => Boolean(meeting.shared) && !meeting.closed && !meeting.cancellation_reason &&
+  !matches.some(match => match.meeting_id === meeting.id && !match.canceled);
+
+// 처음 보여줄 모임: 오늘 이후 가장 가까운 모임, 없으면 가장 최근 모임. 취소된 모임은 다른 후보가 없을 때만.
+export function defaultMeetingId(meetings, today) {
+  const active = meetings.filter(meeting => !meeting.cancellation_reason);
+  const order = [...(active.length ? active : meetings)].sort((a, b) =>
+    a.meeting_date.localeCompare(b.meeting_date) || String(a.starts_at ?? "").localeCompare(String(b.starts_at ?? "")));
+  return (order.find(meeting => meeting.meeting_date >= today) ?? order.at(-1))?.id ?? null;
+}
