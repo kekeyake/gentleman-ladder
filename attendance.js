@@ -45,6 +45,11 @@ export function attendanceRanking({ players, meetings, matches }, today) {
 export const isPlannedMeeting = (meeting, matches) => Boolean(meeting.shared) && !meeting.closed && !meeting.cancellation_reason &&
   !matches.some(match => match.meeting_id === meeting.id && !match.canceled);
 
+// 예정·확정은 모임 시각(한국 시간)으로 나눈다. 기기 시간대와 상관없고 "20:00", "20:00:00" 둘 다 받는다.
+const meetingTime = (date, time) => Date.parse(`${date}T${String(time).slice(0, 5)}:00+09:00`);
+export const hasStarted = (meeting, now = Date.now()) => now >= meetingTime(meeting.meeting_date, meeting.starts_at);
+export const hasEnded = (meeting, now = Date.now()) => now >= meetingTime(meeting.meeting_date, meeting.ends_at);
+
 // 처음 보여줄 모임: 오늘 이후 가장 가까운 모임, 없으면 취소되지 않은 가장 최근 모임(그것도 없으면 취소 모임).
 // 회원 화면(member)은 오늘 이후의 취소 공지도 후보이고, 같은 날짜면 진행하는 모임을 먼저 고른다.
 export function defaultMeetingId(meetings, today, member = false) {

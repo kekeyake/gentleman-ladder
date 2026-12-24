@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attendancePeriod, attendanceRanking, isPlannedMeeting, defaultMeetingId } from "../attendance.js";
+import { attendancePeriod, attendanceRanking, isPlannedMeeting, defaultMeetingId, hasStarted, hasEnded } from "../attendance.js";
 
 const players = ["가", "나", "다", "라", "마"].map(id => ({ id, nickname: id, kind: "member", archived: false }));
 const meeting = (id, date, roster, extra = {}) => ({ id, meeting_date: date, roster, closed: true, shared: true, ...extra });
@@ -115,4 +115,23 @@ test("첫 화면: 오늘 이후 가장 가까운 모임, 없으면 최근, 취�
   assert.equal(defaultMeetingId([list[0], list[3]], "2027-01-21", true), "past");
   assert.equal(defaultMeetingId([list[3]], "2027-02-01", true), "off");
   assert.equal(defaultMeetingId([], "2027-01-20"), null);
+});
+
+test("모임 시각(한국 시간): 시작 전·정각·종료 정각·뒤, 기기 시간대와 형식에 상관없이", () => {
+  const at = text => Date.parse(text + "+09:00");
+  const saved = process.env.TZ;
+  for (const zone of ["Asia/Seoul", "America/Los_Angeles", "Pacific/Kiritimati"]) {
+    process.env.TZ = zone;
+    for (const [starts_at, ends_at] of [["20:00", "22:00"], ["20:00:00", "22:00:00"]]) {
+      const meeting = { meeting_date: "2026-12-31", starts_at, ends_at };
+      const state = now => [hasStarted(meeting, at(now)), hasEnded(meeting, at(now))];
+      assert.deepEqual(state("2026-12-30T23:00:00"), [false, false]);
+      assert.deepEqual(state("2026-12-31T19:59:00"), [false, false]);
+      assert.deepEqual(state("2026-12-31T20:00:00"), [true, false]);
+      assert.deepEqual(state("2026-12-31T22:00:00"), [true, true]);
+      assert.deepEqual(state("2026-12-31T22:01:00"), [true, true]);
+      assert.deepEqual(state("2027-01-01T00:00:00"), [true, true]);
+    }
+  }
+  if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
 });
