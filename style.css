@@ -574,7 +574,7 @@ details[open] > summary { margin-bottom: 10px; }
 .profile-heading, .profile-ranking-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .profile-header-button { block-size: 44px; min-inline-size: 44px; padding: 0 10px; font-size: .875rem; white-space: nowrap; }
 .profile-icon-button { inline-size: 44px; flex: none; padding: 0; border: 0; font-size: 1.25rem; line-height: 1; }
-.profile-ranking-sort { width: fit-content; min-width: 240px; margin-bottom: 8px; }
+.profile-ranking-sort { width: fit-content; min-width: 300px; margin-bottom: 8px; }
 .rating-table .rating-current { background: var(--primary-wash); }
 .rating-current th[scope="row"] { border-inline-start: 3px solid var(--primary); padding-inline-start: 6px; }
 .rating-current .rating-rank:not(.rating-rank-first) { border-color: var(--primary); background: var(--paper); color: var(--primary); }
@@ -1357,3 +1357,23 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .mode-note { display: block; margin-top: 4px; font-size: .8rem; }
 /* 래더 조건이 안 되는 모임의 안내 한 줄 */
 .ladder-notice { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--control-line); background: var(--canvas); color: var(--ink); }
+
+/* 출석만 기록과 출석 탭 */
+.meeting-kind, .attendance-fields, .attendance-cans { margin: 0; padding: 0; border: 0; min-width: 0; }
+.meeting-kind { display: flex; flex-wrap: wrap; gap: 8px; }
+.meeting-kind legend { margin-bottom: 6px; font-weight: 700; }
+.attendance-fields[hidden], .attendance-cans[hidden] { display: none; }
+.new-ball { display: flex; width: fit-content; }
+.attendance-names li { padding: 10px 0; }
+.rating-controls .rating-sort { grid-column: 1 / -1; }
+.attendance-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.attendance-table th, .attendance-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.attendance-table thead { background: var(--surface-muted); font-size: .82rem; }
+.attendance-table :is(th, td):not(:first-child) { white-space: nowrap; text-align: right; }
+.attendance-table .rating-rank { min-width: 34px; }
+.attendance-table .rating-current { background: var(--primary-wash); }
+.attendance-fields { margin-top: 12px; }
+.attendance-cans { margin-top: 8px; }
+.rating-segment.rating-sort { min-width: min(320px, 100%); }
+.attendance-table .rating-player { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+.attendance-note { word-break: keep-all; }
