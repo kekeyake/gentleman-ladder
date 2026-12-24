@@ -257,7 +257,7 @@ function generateSchedule(meeting, rounds, mode, style = "close") {
   const details = ratingDetails();
   const expectedOf = (teamA, teamB) => teamExpected(details, teamA, teamB, data.players);
   const previousMeeting = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason &&
-    `${item.meeting_date}|${item.starts_at ?? ""}` < `${meeting.meeting_date}|${meeting.starts_at ?? ""}`)
+    `${item.meeting_date}|${item.starts_at ?? ""}` < `${meeting.meeting_date}|${meeting.starts_at ?? ""}` && byMeeting(item.id).length)
     .sort((a, b) => `${b.meeting_date}|${b.starts_at ?? ""}`.localeCompare(`${a.meeting_date}|${a.starts_at ?? ""}`))[0];
   const lastPartners = new Set((previousMeeting ? byMeeting(previousMeeting.id) : []).flatMap(match =>
     [key(match.a1, match.a2), key(match.b1, match.b2)]));
@@ -2887,7 +2887,7 @@ function schedulePrompt(meeting, rounds = 4, conditions = "") {
   });
   const pairs = fixedPairs(meeting.fixed_pairs).filter(pair => pair.every(id => roster.includes(id))).map(([deuce, ad]) =>
     `${nickname(deuce)} (${returnSides.deuce}) + ${nickname(ad)} (${returnSides.ad})`);
-  const previous = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason && item.meeting_date < meeting.meeting_date)
+  const previous = data.meetings.filter(item => item.id !== meeting.id && !item.cancellation_reason && item.meeting_date < meeting.meeting_date && byMeeting(item.id).length)
     .sort((a, b) => b.meeting_date.localeCompare(a.meeting_date))[0];
   const lastPairs = previous ? [...new Set(byMeeting(previous.id).flatMap(match => [[match.a1, match.a2], [match.b1, match.b2]])
     .filter(team => team.every(id => roster.includes(id))).map(team => team.map(nickname).sort().join("+")))] : [];
