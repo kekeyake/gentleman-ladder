@@ -1359,6 +1359,8 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .ladder-notice { margin: 4px 0 8px; padding: 8px 10px; border-left: 3px solid var(--control-line); background: var(--canvas); color: var(--ink); }
 
 /* 예정 모임 */
+.meeting-restored { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--primary-wash); color: var(--ink); }
+.meeting-restored strong { display: block; }
 .unconfirmed { border-color: var(--primary); }
 .unconfirmed .row { margin-top: 8px; }
 

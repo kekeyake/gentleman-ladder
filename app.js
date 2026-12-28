@@ -57,6 +57,8 @@ const meetingTabs = [
 let adminMenu = "meeting";
 let meetingTab = "matches";
 let creatingMeeting = false;
+// 방금 복구한 모임 id. 복구하면 비공개라, 공개하기 전까지 모임 위쪽에 안내를 보인다.
+let restoredMeeting = null;
 let publicSheet = null;
 let calendarMonth = null;
 let roundJump = !admin;
@@ -2832,6 +2834,7 @@ function adminMeetingView() {
       <div class="row">${meetingSchedule(meeting)}${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>'
         : `<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>`}</div>
       ${canceled ? meetingCancellationNotice(meeting) : ""}
+      ${restoredMeeting === meeting.id && !meeting.shared && !canceled ? '<p class="meeting-restored"><strong>회원에게는 아직 안 보여요.</strong> 복구한 모임은 비공개예요. 다시 보이게 하려면 대진 공개를 누르세요.</p>' : ""}
       <div class="meeting-actions" role="group" aria-label="모임 관리">
       <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
       ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">링크 복사</button>` : ""}
@@ -4228,7 +4231,10 @@ root.addEventListener("click", event => {
     return;
   }
   if (click === "restore-meeting") {
-    run(button, () => manageMeeting(id, "restore"), "모임을 비공개 상태로 복구했습니다.");
+    run(button, () => {
+      restoredMeeting = id;
+      return manageMeeting(id, "restore");
+    }, "모임을 비공개 상태로 복구했습니다.");
     return;
   }
   if (click === "delete-meeting") {
@@ -4296,7 +4302,10 @@ root.addEventListener("click", event => {
         render();
       }
     }
-    if (click === "share") await update("meetings", id, { shared: !meeting.shared });
+    if (click === "share") {
+      await update("meetings", id, { shared: !meeting.shared });
+      restoredMeeting = null;
+    }
     if (click === "close") {
       const matches = byMeeting(id);
       if (!matches.length || matches.some(match => !isScored(match))) {
