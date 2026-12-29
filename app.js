@@ -1,6 +1,8 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v15";
 import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents } from "./positions.js?v=5";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
+import { resultSummary, resultText } from "./result.js?v=1";
+import { drawResultCard } from "./resultcard.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays, splitCourts, joinCourts, bookedCourtNames } from "./courts.js?v=9";
 import { attendanceRanking, isPlannedMeeting, defaultMeetingId, hasStarted, hasEnded } from "./attendance.js?v=6";
 
@@ -61,6 +63,8 @@ let creatingMeeting = false;
 let restoredMeeting = null;
 let publicSheet = null;
 let calendarMonth = null;
+// 결과 카드 다이얼로그에서 만드는 중이거나 만든 이미지. 닫으면 버린다.
+let resultCard = null;
 let roundJump = !admin;
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
@@ -1398,6 +1402,63 @@ function rosterPlayers(meeting) {
 
 const rosterLabel = meeting => planned(meeting) && !hasEnded(meeting) ? "참가 예정" : "참가 명단";
 
+// 로고를 못 불러오거나 오래 걸리면 로고 없이 만든다.
+function loadCardLogo() {
+  const logo = new Image();
+  logo.src = "./gentlemen-header.webp";
+  return Promise.race([logo.decode().then(() => logo, () => null), new Promise(resolve => setTimeout(resolve, 5000, null))]);
+}
+
+// 공유 버튼을 누른 뒤에 만들면 iOS가 공유를 막을 수 있어, 다이얼로그를 열 때 파일까지 만들어 둔다.
+// 그 사이 닫거나 다른 모임으로 바꾸면 resultCard가 달라지므로 이 결과는 버린다.
+async function prepareResultCard(meetingId) {
+  const job = resultCard = { meetingId, source: data };
+  try {
+    const card = resultSummary(data, meetingId, ratingDetails());
+    const logo = await loadCardLogo();
+    const canvas = drawResultCard(document.createElement("canvas"), card, logo);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("toBlob");
+    job.alt = resultText(card);
+    job.url = canvas.toDataURL("image/png"); // 길게 눌러 저장할 수 있게 img에는 data URL을 쓴다.
+    job.file = new File([blob], `gentlemen-${card.date}.png`, { type: "image/png" });
+    job.canShare = Boolean(navigator.canShare?.({ files: [job.file] }));
+  } catch {
+    job.failed = true;
+  }
+  paintResultCard(job);
+}
+
+// 제목의 초점을 두고 본문만 다시 그린다.
+function paintResultCard(job) {
+  const dialog = root.querySelector('#public-sheet[open][data-sheet="result"]');
+  if (dialog && job === resultCard) dialog.querySelector(".sheet-body").innerHTML = resultCardBody();
+}
+
+function resultCardBody() {
+  const card = resultCard;
+  if (card?.failed) return '<p class="muted" role="alert">카드를 만들지 못했어요. 닫고 다시 열어 주세요.</p>';
+  if (!card?.file) return '<button type="button" class="result-card-action" disabled>이미지 만드는 중</button>';
+  // PC는 공유가 되어도 내려받기를 함께 둔다. 터치 기기는 공유가 안 될 때만 길게 눌러 저장을 알린다.
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  const save = !touch ? `<a class="result-card-action" href="${card.url}" download="${escapeHtml(card.file.name)}">이미지 저장</a>`
+    : !card.canShare || card.shareFailed ? '<p class="result-card-hint" role="status">이미지를 길게 눌러 저장하세요</p>' : "";
+  return `${card.canShare ? '<button type="button" class="result-card-action" data-result-share>공유</button>' : ""}
+    ${save}
+    <img class="result-card-preview" src="${card.url}" alt="${escapeHtml(card.alt)}">`;
+}
+
+function shareResultCard() {
+  const job = resultCard;
+  if (!job?.file) return;
+  navigator.share({ files: [job.file] }).catch(error => {
+    // AbortError는 공유 창을 닫은 것, InvalidStateError는 공유 창이 열려 있는데 다시 누른 것.
+    if (error.name === "AbortError" || error.name === "InvalidStateError") return;
+    job.shareFailed = true;
+    paintResultCard(job);
+  });
+}
+
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
@@ -1407,6 +1468,8 @@ function publicView() {
     ${meetingCancellationNotice(meeting)}</section>${sheet}`;
   const ballButton = balls && !meeting.closed && !planned(meeting)
     ? `<button type="button" class="secondary" data-public-sheet="balls">새 공 추가</button>` : "";
+  const result = resultSummary(data, meeting.id, ratingDetails())
+    ? '<button type="button" class="secondary result-card-open" data-public-sheet="result">결과 카드</button>' : "";
   return `<section class="panel stack public-meeting">${bar}
       <div class="meeting-tools">
         <button type="button" class="secondary" data-public-sheet="roster">${rosterLabel(meeting)} ${rosterPlayers(meeting).length}명</button>
@@ -1414,7 +1477,7 @@ function publicView() {
         ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">대회 출전</button>' : ""}
         ${data.players.length ? '<button type="button" class="secondary" data-profile-ranking>랭킹</button>' : ""}
       </div>
-    </section>${matchList(meeting, false)}
+    </section>${result}${matchList(meeting, false)}
     ${sheet}
     <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
@@ -1486,7 +1549,9 @@ function showPublicSheet() {
   const dialog = root.querySelector("#public-sheet");
   const meeting = data.meetings.find(item => item.id === selected);
   if (!dialog || !publicSheet || !meeting) return;
+  if (publicSheet === "result" && (resultCard?.meetingId !== meeting.id || resultCard.source !== data)) prepareResultCard(meeting.id);
   dialog.innerHTML = publicSheet === "calendar" ? calendarSheet()
+    : publicSheet === "result" ? sheetFrame("결과 카드", resultCardBody())
     : publicSheet === "roster" ? rosterSheet(meeting)
     : publicSheet === "tennistown" ? tennistownSheet() : ballSheet(meeting);
   dialog.dataset.sheet = publicSheet;
@@ -3493,6 +3558,7 @@ root.addEventListener("close", event => {
   if (event.target.id === "public-sheet") {
     publicSheet = null;
     calendarMonth = null;
+    resultCard = null;
   }
 }, true);
 
@@ -3868,6 +3934,10 @@ root.addEventListener("click", event => {
     tennistownCheck.view = viewButton.dataset.ttView;
     updateTennistownCheck();
     root.querySelector(`[data-tt-view="${tennistownCheck.view}"]`)?.focus({ preventScroll: true });
+    return;
+  }
+  if (event.target.closest("[data-result-share]")) {
+    shareResultCard();
     return;
   }
   const sheetButton = event.target.closest("[data-public-sheet], [data-sheet-close], [data-calendar-month], [data-calendar-pick], [data-meeting-step]");

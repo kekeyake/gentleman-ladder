@@ -1406,3 +1406,10 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .rating-segment.rating-sort { min-width: min(320px, 100%); }
 .attendance-table .rating-player { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
 .attendance-note { word-break: keep-all; }
+
+/* 결과 카드: 대진 위의 한 줄 버튼과 다이얼로그 미리보기 */
+.result-card-open { display: block; width: 100%; margin: 0 0 12px; }
+.result-card-action { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin: 4px 0 10px; }
+a.result-card-action { border: 1px solid var(--line); border-radius: var(--radius-control); font-weight: 700; text-decoration: none; color: inherit; }
+.result-card-hint { margin: 4px 0 10px; text-align: center; font-weight: 700; }
+.result-card-preview { display: block; width: 100%; height: auto; border-radius: var(--radius-control); }
