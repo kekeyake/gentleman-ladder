@@ -211,7 +211,7 @@ export function calculateRatingDetails({ players, meetings, matches }) {
     changes.set(match.id, record);
     const capture = (opposing, result, own, other) => (player, delta, info) => {
       record[player.id] = {
-        delta, rating: toRating(player.mu), placement: info.placement, coefficient,
+        delta, rating: toRating(player.mu), placement: info.placement, coefficient, expected: info.expected,
         placementDone: player.matches === placementMatches,
         reason: reasonText({
           result, kind, coefficient, own, other, tiebreak: match.tiebreak_points, expected: info.expected,
