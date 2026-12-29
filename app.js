@@ -562,6 +562,8 @@ async function refreshSchedule() {
   try {
     // 화면을 가렸다 돌아오면 요청이 끝나지 않고 남을 수 있어, 다음 갱신이 막히지 않게 시간 제한을 둔다.
     const next = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false, signal: AbortSignal.timeout?.(20000) });
+    // 본문을 받다 끊기면 api()가 오류 대신 null을 주므로, 일정이 아니면 지금 data를 둔다.
+    if (!Array.isArray(next?.meetings)) return;
     if (seen !== dataChanges || refreshBlocked() || JSON.stringify(next) === JSON.stringify(data)) return;
     data = next;
     selectDefaultMeeting();
