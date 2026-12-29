@@ -64,3 +64,17 @@ export function resultSummary(data, meetingId, details = calculateRatingDetails(
       .sort((a, b) => b.wins - a.wins || a.losses - b.losses || byName(a, b))
   };
 }
+
+// 카드 이미지의 대체 텍스트. 카드에 적힌 내용을 같은 순서로 읽는다.
+export function resultText(card) {
+  const name = person => person.name + (person.guest ? "(게스트)" : "");
+  const match = teams => teams.map(team => `${team.players.map(name).join(", ")} ${team.score}${team.points === null ? "" : `(${team.points})`}`).join(" 대 ");
+  const [, month, day] = card.date.split("-").map(Number);
+  return [
+    `${month}월 ${day}일 모임 결과. ${card.games}경기, ${card.people}명 참가.`,
+    card.risers && `레이팅 최대 상승 ${card.risers.players.map(name).join(", ")} +${card.risers.delta}.`,
+    card.upset && `${card.upset.tiebreak ? "타이브레이크 업셋" : "업셋"} ${match(card.upset.teams)}, 이긴 팀 예상 승률 ${card.upset.percent}%.`,
+    card.tiebreak && `타이브레이크 승부 ${match(card.tiebreak.teams)}.`,
+    card.records.length && `전적 ${card.records.map(item => `${name(item)} ${item.wins}승 ${item.losses}패${item.draws ? ` ${item.draws}무` : ""}`).join(", ")}.`
+  ].filter(Boolean).join(" ");
+}

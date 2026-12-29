@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateRatingDetails } from "../rating.js?v=rating-v15";
-import { resultSummary } from "../result.js";
+import { resultSummary, resultText } from "../result.js";
 
 const member = (id, start = 1000) => ({ id, nickname: id, kind: "member", archived: false, start_rating: start });
 const guest = id => ({ id, nickname: id, kind: "guest", archived: false, start_rating: 1000 });
@@ -133,4 +133,11 @@ test("마감 전·취소 모임, 결과 없는 모임은 카드가 없다", () =
   assert.equal(summary(strongWeak(), played, { closed: false }), null);
   assert.equal(summary(strongWeak(), played, { cancellation_reason: "비" }), null);
   assert.equal(summary(strongWeak(), []), null);
+});
+
+test("대체 텍스트: 있는 항목만 카드 순서로", () => {
+  const full = resultText(summary(strongWeak(), [match("k1", 1, ["s1", "s2"], ["w1", "w2"], 5, 6, { tiebreak_points: 7 })]));
+  assert.match(full, /^12월 20일 모임 결과\. 1경기, 4명 참가\. 레이팅 최대 상승 w1, w2 \+\d+\. 타이브레이크 업셋 w1, w2 6 대 s1, s2 5\(7\), 이긴 팀 예상 승률 \d+%\. 전적 /);
+  const casual = resultText(summary(strongWeak(), [match("k1", 1, ["s1", "s2"], ["w1", "w2"], 6, 2, { mode: "casual" })]));
+  assert.equal(casual, "12월 20일 모임 결과. 1경기, 4명 참가. 전적 s1 1승 0패, s2 1승 0패, w1 0승 1패, w2 0승 1패.");
 });
