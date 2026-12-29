@@ -1259,6 +1259,17 @@ button.cal-cell.is-selected::after { background: #fff; }
 .profile-partners dd { margin: 2px 0 0; }
 .profile-partners > .meta { margin: 6px 0 0; }
 
+/* 선수 프로필: 자주 만난 상대. 전적을 오른쪽에 맞춰 위아래로 견줘 읽는다. */
+.profile-rivals { margin: 16px 0; }
+.profile-rivals-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.profile-rivals h3 { margin: 0; font-size: .9375rem; }
+.profile-rivals ul { list-style: none; margin: 6px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.profile-rivals li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.profile-rivals li strong { min-width: 0; overflow-wrap: anywhere; }
+.profile-rivals li span { flex: none; font-variant-numeric: tabular-nums; }
+.profile-rivals button { min-height: 36px; width: 100%; margin-top: 8px; padding: 4px 12px; font-size: .85rem; }
+.profile-rivals > .meta { margin: 6px 0 0; }
+
 /* 테니스타운 출전 확인: 추천 페어 */
 .tt-pairs { margin: 16px 0 8px; }
 .tt-pairs h3 { margin: 0 0 4px; }

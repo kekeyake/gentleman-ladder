@@ -1,5 +1,5 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v14";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames } from "./positions.js?v=4";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents } from "./positions.js?v=4";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { refundFor, bookingPrompt, parseBookingTable, diffBookings, importPayload, monthSummary, courtBoard, usualTime, accountTones, courtTodos, freeBookingPayload, isClubExpense, EXTRA_COURT, publicCourtDays, splitCourts, joinCourts, bookedCourtNames } from "./courts.js?v=9";
 import { attendanceRanking, isPlannedMeeting, defaultMeetingId, hasStarted, hasEnded } from "./attendance.js?v=6";
@@ -77,8 +77,10 @@ let correctionMatchId;
 let profileFilter = "all";
 let profileTab = "match";
 let fullProfile = false;
+let fullRivals = false; // 프로필의 "자주 만난 상대"를 모두 펼쳤는지
 let profileScrollTop = 0;
 const recentProfileMatches = 3;
+const shownRivals = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
 let registrationReview;
@@ -1605,6 +1607,7 @@ function showPlayerProfile() {
       <p class="meta">${returnSides[position] ? `주 포지션 후보 · ${returnSides[position]} (래더)`
         : position === "tie" ? "주 포지션 보류 · 래더 승률 동률" : "주 포지션 집계 중 · 자리별 래더 승패 5경기 필요"}</p>
       ${profilePartners(profilePlayer)}
+      ${profileRivals(profilePlayer)}
       <div class="row" role="group" aria-label="경기 구분">
         ${Object.entries({all:"전체",ladder:"래더",casual:"일반"}).map(([key,label]) =>
           `<button type="button" class="${key === profileFilter ? "" : "secondary"}" data-profile-filter="${key}" aria-pressed="${key === profileFilter}">${label}</button>`).join("")}
@@ -2788,6 +2791,20 @@ function profilePartners(player) {
     <p class="meta">래더, 자리를 기록한 경기 ${pairMinGames}경기 이상</p></section>` : "";
 }
 
+// 선수 프로필: 래더에서 자주 만난 상대. 승패는 보고 있는 선수 기준이라 전적 열 위에 그 이름을 적는다.
+function profileRivals(player) {
+  // 회원 화면의 일정 데이터에는 보관 여부가 없어, 보관하지 않은 클럽원 목록(tennistown.players)을 읽었으면 그 안의 상대만 남긴다.
+  const active = tennistown && new Set(tennistown.players.map(item => item.id));
+  const rivals = frequentOpponents(data, player).filter(rival => !active || active.has(rival.id));
+  if (!rivals.length) return "";
+  return `<section class="profile-rivals" aria-labelledby="profile-rivals-title">
+    <div class="profile-rivals-head"><h3 id="profile-rivals-title">자주 만난 상대</h3><span class="meta">${escapeHtml(nickname(player))} 기준 승패</span></div>
+    <ul id="profile-rivals-list">${(fullRivals ? rivals : rivals.slice(0, shownRivals)).map(rival =>
+      `<li><strong>${escapeHtml(nickname(rival.id))}</strong><span>${pairRecord(rival)}</span></li>`).join("")}</ul>
+    ${rivals.length > shownRivals ? `<button type="button" class="secondary" data-profile-rivals aria-controls="profile-rivals-list" aria-expanded="${fullRivals}">${fullRivals ? `${shownRivals}명만 보기` : "모두 보기"}</button>` : ""}
+    <p class="meta">래더에서 2경기 이상 만난 클럽원이에요</p></section>`;
+}
+
 function pairRanking(limit = 10) {
   const ranked = clubPairs().filter(pair => pair.decided >= pairMinGames)
     .sort((a, b) => b.score - a.score || b.decided - a.decided).slice(0, limit);
@@ -3964,7 +3981,7 @@ root.addEventListener("click", event => {
     switchProfileTab(profileTabButton.dataset.profileTab);
     return;
   }
-  const profileButton = event.target.closest("[data-player-profile], [data-profile-close], [data-profile-filter], [data-profile-full], [data-profile-jump]");
+  const profileButton = event.target.closest("[data-player-profile], [data-profile-close], [data-profile-filter], [data-profile-full], [data-profile-rivals], [data-profile-jump]");
   if (profileButton) {
     if (profileButton.dataset.profileJump) {
       const match = data.matches.find(item => item.id === profileButton.dataset.profileJump);
@@ -3992,10 +4009,13 @@ root.addEventListener("click", event => {
       for (const key of tennistownTypeChoice.keys()) if (key.startsWith("profile:")) tennistownTypeChoice.delete(key);
       profileFilter = "all";
       fullProfile = false;
+      fullRivals = false;
     }
     if (profileButton.dataset.profileFilter) profileFilter = profileButton.dataset.profileFilter;
     const toggleHistory = profileButton.hasAttribute("data-profile-full");
     if (toggleHistory) fullProfile = !fullProfile;
+    const toggleRivals = profileButton.hasAttribute("data-profile-rivals");
+    if (toggleRivals) fullRivals = !fullRivals;
     const fromRanking = profileButton.dataset.playerProfile && profileButton.closest("#player-profile");
     showPlayerProfile();
     // 랭킹 표에서 고른 선수는 이미 열린 다이얼로그 안에서 바뀌므로, 새로 연 것처럼 맨 위와 이름에서 시작한다.
@@ -4004,6 +4024,7 @@ root.addEventListener("click", event => {
       fromRanking.querySelector("#player-profile-title").focus({ preventScroll: true });
     }
     if (profileButton.dataset.profileFilter) root.querySelector(`[data-profile-filter="${profileFilter}"]`)?.focus();
+    if (toggleRivals) root.querySelector("[data-profile-rivals]")?.focus({ preventScroll: true });
     if (toggleHistory) root.querySelector(fullProfile ? "[data-profile-more]" : "[data-profile-full]")?.focus();
     return;
   }
