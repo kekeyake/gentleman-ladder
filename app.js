@@ -64,6 +64,10 @@ let calendarMonth = null;
 let roundJump = !admin;
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
+// load()나 저장(run)이 시작될 때마다 늘린다. 자동 갱신 요청 사이에 늘었으면 그 응답은 옛것이라 버린다.
+let dataChanges = 0;
+let scheduleLoaded = false;
+let checkingSchedule = false;
 let noticeTimeout;
 let scheduleDraft;
 let aiConditions = "";
@@ -451,13 +455,13 @@ function refreshSession() {
   return refreshing;
 }
 
-async function api(path, { method = "GET", body, auth = admin, prefer } = {}) {
+async function api(path, { method = "GET", body, auth = admin, prefer, signal } = {}) {
   if (auth && session?.expires_at && session.expires_at - Date.now() / 1000 < 60) await refreshSession();
   const headers = { apikey: key, "Content-Type": "application/json" };
   if (auth && session) headers.Authorization = "Bearer " + session.access_token;
   if (prefer) headers.Prefer = prefer;
   const response = await fetch(project + path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
@@ -510,6 +514,7 @@ async function remove(table, id, condition = "") {
 }
 
 async function load() {
+  dataChanges += 1;
   if (admin && !session) {
     render();
     return;
@@ -531,12 +536,55 @@ async function load() {
     data = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false });
   }
   [balls, tennistown, ledger, courtSchedule] = await Promise.all([loadBalls(), loadTennistown(), loadLedger(), loadCourtSchedule()]);
-  if (!data.meetings.some(meeting => meeting.id === selected)) {
-    selected = defaultMeetingId(data.meetings, today(), !admin);
-    selectedRound = null;
-    if (!admin && params.has("meeting")) message("이 모임은 아직 공유되지 않았거나 링크가 변경되었습니다.");
-  }
+  if (selectDefaultMeeting() && !admin && params.has("meeting")) message("이 모임은 아직 공유되지 않았거나 링크가 변경되었습니다.");
   render();
+  scheduleLoaded = true;
+}
+
+// 보던 모임이 데이터에 없으면 처음 보여줄 모임으로 바꾸고 true를 돌려준다.
+function selectDefaultMeeting() {
+  if (data.meetings.some(meeting => meeting.id === selected)) return false;
+  selected = defaultMeetingId(data.meetings, today(), !admin);
+  selectedRound = null;
+  return true;
+}
+
+// 회원 화면 자동 갱신: 다른 코트의 점수가 새로고침 없이 보이게 일정만 다시 읽는다(공·테니스타운·코트 일정은 읽지 않는다).
+// 보는 중이거나 입력 중인 것이 지워질 수 있으면 건너뛰고 다음 차례에 다시 본다.
+const refreshBlocked = () => busy || document.visibilityState !== "visible"
+  || Boolean(root.querySelector("dialog[open], .public-match-actions details[open]"))
+  || Boolean(document.activeElement?.matches("input, select, textarea"));
+
+async function refreshSchedule() {
+  if (!scheduleLoaded || checkingSchedule || refreshBlocked()) return;
+  checkingSchedule = true;
+  const seen = dataChanges;
+  try {
+    // 화면을 가렸다 돌아오면 요청이 끝나지 않고 남을 수 있어, 다음 갱신이 막히지 않게 시간 제한을 둔다.
+    const next = await api("/rest/v1/rpc/ladder_public_schedule", { method: "POST", body: {}, auth: false, signal: AbortSignal.timeout?.(20000) });
+    if (seen !== dataChanges || refreshBlocked() || JSON.stringify(next) === JSON.stringify(data)) return;
+    data = next;
+    selectDefaultMeeting();
+    renderInPlace();
+  } catch {
+    // 알림 없이 지금 화면을 둔다.
+  } finally {
+    checkingSchedule = false;
+  }
+}
+
+// 다시 그려도 보던 자리와 버튼 초점을 지킨다. 위 순서에 점수가 들어오면 카드 높이가 바뀌므로, 화면에 보이던 첫 카드를 기준으로 맞춘다.
+function renderInPlace() {
+  const y = window.scrollY;
+  const anchor = y > 0 ? [...root.querySelectorAll(".match[id]")].find(card => card.getBoundingClientRect().bottom > 0) : null;
+  const top = anchor?.getBoundingClientRect().top;
+  const focused = document.activeElement;
+  const focusKey = root.contains(focused) && focused.matches("button") ? JSON.stringify(focused.dataset) : null;
+  render();
+  const moved = anchor && document.getElementById(anchor.id);
+  if (moved) window.scrollBy({ top: moved.getBoundingClientRect().top - top, behavior: "instant" });
+  else window.scrollTo({ top: y, behavior: "instant" });
+  if (focusKey) [...root.querySelectorAll("button")].find(button => JSON.stringify(button.dataset) === focusKey)?.focus({ preventScroll: true });
 }
 
 // 코트 예약 장부. 운영진 전용이라 회원 화면에서는 부르지 않는다.
@@ -2864,6 +2912,7 @@ function render() {
 async function run(button, action, success) {
   if (busy) return;
   busy = true;
+  dataChanges += 1;
   if (button) button.disabled = true;
   message("");
   try {
@@ -4324,6 +4373,16 @@ if (admin) setInterval(() => {
   const meeting = panel && data.meetings.find(item => item.id === panel.dataset.wait);
   if (meeting && hasStarted(meeting)) panel.outerHTML = attendanceConfirmPanel(meeting);
 }, 1000);
+
+// 화면이 다시 보일 때 한 번, 오늘 모임이 마감·취소 전이면 30초마다(가려진 동안은 refreshBlocked가 막는다).
+if (!admin) {
+  document.addEventListener("visibilitychange", refreshSchedule);
+  window.addEventListener("pageshow", event => { if (event.persisted) refreshSchedule(); });
+  setInterval(() => {
+    const meeting = data.meetings.find(item => item.id === selected);
+    if (meeting?.meeting_date === today() && !meeting.closed && !meeting.cancellation_reason) refreshSchedule();
+  }, 30000);
+}
 
 load().catch(error => {
   root.removeAttribute("aria-busy");
