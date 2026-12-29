@@ -58,6 +58,24 @@ export function primaryPosition(ladderRows) {
   return ad.rate > deuce.rate ? "ad" : "deuce";
 }
 
+// 래더에서 minGames 경기 이상 만난 클럽원 상대와 player 기준 전적. 복식이라 한 경기에서 상대 두 명에게 각각 1경기다.
+// 많이 만난 순, 같으면 최근에 만난 순. 게스트·보관 회원은 상대에서 빼고, player가 게스트면 빈 목록이다.
+export function frequentOpponents(data, player, minGames = 2) {
+  const byId = new Map(data.players.map(item => [item.id, item]));
+  const isGuest = id => byId.get(id)?.kind === "guest" || byId.get(id)?.is_guest === true;
+  if (isGuest(player)) return [];
+  const met = new Map(); // playerHistory가 최신순이라 Map에 넣은 순서가 최근에 만난 순이다.
+  for (const row of playerHistory(data, player, "ladder")) {
+    for (const id of row.opponents) {
+      if (!byId.has(id) || isGuest(id) || byId.get(id).archived) continue;
+      if (!met.has(id)) met.set(id, []);
+      met.get(id).push(row);
+    }
+  }
+  return [...met].map(([id, rows]) => ({ id, ...recordSummary(rows) }))
+    .filter(item => item.total >= minGames).sort((a, b) => b.total - a.total);
+}
+
 // 페어 순위에 오르는 최소 경기 수(무승부 제외). 이보다 적으면 운이 크게 섞인다.
 export const pairMinGames = 3;
 
