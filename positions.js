@@ -129,3 +129,23 @@ export function bestPartners(pairs, player, minGames = pairMinGames) {
   }
   return result;
 }
+
+// 한 모임에서 player의 다음 경기(점수 없는 가장 앞 순서)와 지금까지의 전적. 취소되지 않은 내 경기가 없으면 null.
+export function myMatches(data, meetingId, player) {
+  const rows = [];
+  for (const match of data.matches) {
+    if (match.meeting_id !== meetingId || match.canceled) continue;
+    const teamA = [match.a1, match.a2];
+    const teamB = [match.b1, match.b2];
+    const isA = teamA.includes(player);
+    const own = isA ? teamA : teamB;
+    if (!own.includes(player)) continue;
+    rows.push({
+      match, partner: own.find(id => id !== player), opponents: isA ? teamB : teamA,
+      outcome: match.score_a == null ? null : Math.sign(isA ? match.score_a - match.score_b : match.score_b - match.score_a)
+    });
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => a.match.round - b.match.round);
+  return { next: rows.find(row => row.outcome === null) ?? null, ...recordSummary(rows.filter(row => row.outcome !== null)) };
+}
