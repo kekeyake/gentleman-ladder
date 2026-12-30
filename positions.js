@@ -149,3 +149,29 @@ export function myMatches(data, meetingId, player) {
   rows.sort((a, b) => a.match.round - b.match.round);
   return { next: rows.find(row => row.outcome === null) ?? null, ...recordSummary(rows.filter(row => row.outcome !== null)) };
 }
+
+// 점수가 있는 래더 경기가 나온 해(meeting_date 기준), 최신순.
+export function ladderYears(data) {
+  const meetings = new Map(data.meetings.map(meeting => [meeting.id, meeting]));
+  const modeOf = modeResolver(data);
+  const years = data.matches.filter(match => meetings.has(match.meeting_id) && !match.canceled &&
+      match.score_a != null && match.score_b != null && modeOf(match) === "ladder")
+    .map(match => meetings.get(match.meeting_id).meeting_date.slice(0, 4));
+  return [...new Set(years)].sort().reverse();
+}
+
+// ids 선수의 한 해 래더 전적. 순위는 승수만으로 매기고(같으면 공동), 공동 순위 안에서는 승률, 이름순. 그 해 경기가 없으면 뺀다.
+export function yearlyWins(data, ids, year) {
+  const names = new Map(data.players.map(player => [player.id, player.nickname]));
+  let rank = 0;
+  let previousWins;
+  return ids.map(id => ({ id, ...recordSummary(playerHistory(data, id, "ladder")
+      .filter(row => row.meeting.meeting_date.startsWith(year + "-"))) }))
+    .filter(record => record.total)
+    .sort((a, b) => b.wins - a.wins || (b.rate ?? -1) - (a.rate ?? -1) || names.get(a.id).localeCompare(names.get(b.id), "ko"))
+    .map((record, index) => {
+      if (record.wins !== previousWins) rank = index + 1;
+      previousWins = record.wins;
+      return { ...record, rank };
+    });
+}

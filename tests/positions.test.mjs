@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frequentOpponents, myMatches } from "../positions.js";
+import { frequentOpponents, myMatches, ladderYears, yearlyWins } from "../positions.js";
 
 const member = (id, extra = {}) => ({ id, nickname: id, kind: "member", archived: false, ...extra });
 const players = [..."abcdef"].map(id => member(id)).concat(member("g", { kind: "guest" }), member("old", { archived: true }));
@@ -102,4 +102,47 @@ test("다음 경기: 모두 끝나면 승·무·패, 다른 모임 경기는 세
 test("다음 경기: 내 경기가 없으면 null", () => {
   assert.equal(mine([at(1, ["c", "d"], ["e", "f"])]), null);
   assert.equal(mine([at(1, ["a", "b"], ["c", "d"], null, null, { canceled: true })]), null);
+});
+
+// 연도별 전적: 2027년부터는 래더 조건(코트 2면·회원 6명)이 있어 모임에 둘 다 채운다.
+const day = (id, meeting_date, extra = {}) => ({ id, meeting_date, starts_at: "20:00", roster: [..."abcdef"], courts: ["1코트", "2코트"], ...extra });
+const years = [day("y26", "2026-12-31"), day("y27", "2027-01-01"), day("small", "2027-01-08", { courts: ["1코트"] })];
+const on = (meeting_id, teamA, teamB, a, b, extra = {}) => match(teamA, teamB, a, b, { meeting_id, ...extra });
+const season = matches => ({ players, meetings: years, matches });
+const ids = players.map(item => item.id);
+const table = (matches, year) => yearlyWins(season(matches), ids, year).map(r => [r.id, r.rank, r.wins, r.draws, r.losses, r.rate]);
+
+test("연도: 12월 31일과 1월 1일은 다른 해이고 최신순", () => {
+  const matches = [on("y26", ["a", "b"], ["c", "d"], 6, 2), on("y27", ["a", "b"], ["c", "d"], 2, 6)];
+  assert.deepEqual(ladderYears(season(matches)), ["2027", "2026"]);
+  assert.deepEqual(table(matches, "2026")[0], ["a", 1, 1, 0, 0, 100]);
+  assert.deepEqual(table(matches, "2027")[0], ["c", 1, 1, 0, 0, 100]);
+});
+
+test("연도: 취소·미입력·일반·조건 미달 모임 경기는 세지 않고, 기록이 없으면 빈 목록", () => {
+  const matches = [
+    on("y27", ["a", "b"], ["c", "d"], 6, 2, { canceled: true }),
+    on("y27", ["a", "b"], ["c", "d"], null, null),
+    on("y27", ["a", "b"], ["c", "d"], 6, 2, { mode: "casual" }),
+    on("small", ["a", "b"], ["c", "d"], 6, 2)
+  ];
+  assert.deepEqual(ladderYears(season(matches)), []);
+  assert.deepEqual(table(matches, "2027"), []);
+  assert.deepEqual(ladderYears(season([])), []);
+});
+
+test("연도: 승수가 같으면 공동 순위이고 그 안에서는 승률, 이름순. 그 해 경기가 없으면 뺀다", () => {
+  const matches = [
+    on("y27", ["b", "a"], ["c", "d"], 6, 2),
+    on("y27", ["a", "e"], ["c", "f"], 2, 6),
+    on("y26", ["g", "old"], ["e", "f"], 6, 2)
+  ];
+  // a 1승1패, b 1승, c·f 1승(c는 1패 더). e는 1패, d는 1패.
+  assert.deepEqual(table(matches, "2027").map(([id, rank]) => [id, rank]),
+    [["b", 1], ["f", 1], ["a", 1], ["c", 1], ["d", 5], ["e", 5]]);
+});
+
+test("연도: 무승부만 있으면 0승 0패, 승률 없음", () => {
+  const matches = [on("y27", ["a", "b"], ["c", "d"], 5, 5)];
+  assert.deepEqual(table(matches, "2027")[0], ["a", 1, 0, 1, 0, null]);
 });
