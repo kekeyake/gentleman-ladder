@@ -1,5 +1,5 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v15";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents } from "./positions.js?v=6";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents, myMatches } from "./positions.js?v=6";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { resultSummary, resultText } from "./result.js?v=1";
 import { drawResultCard } from "./resultcard.js?v=1";
@@ -66,6 +66,10 @@ let calendarMonth = null;
 // 결과 카드 다이얼로그에서 만드는 중이거나 만든 이미지. 닫으면 버린다.
 let resultCard = null;
 let roundJump = !admin;
+// 회원이 고른 "내 이름"(선수 id만). 저장이 막힌 브라우저에서는 이 변수로 화면을 보는 동안만 유지한다. 서버로 보내지 않는다.
+const myKey = "gentleman-ladder-me";
+let myPlayerId = null;
+if (!admin) try { myPlayerId = localStorage.getItem(myKey); } catch {}
 let data = { players: [], meetings: [], matches: [] };
 let busy = false;
 // load()나 저장(run)이 시작될 때마다 늘린다. 자동 갱신 요청 사이에 늘었으면 그 응답은 옛것이라 버린다.
@@ -147,6 +151,12 @@ function matchPlayerName(id) {
 }
 const byMeeting = id => data.matches.filter(match => match.meeting_id === id && !match.canceled);
 const isScored = match => match.score_a !== null;
+// 저장된 id가 지금 선수 목록에 없으면 안 고른 것으로 본다(저장값은 지우지 않는다).
+const myPlayer = () => !admin && data.players.some(player => player.id === myPlayerId) ? myPlayerId : null;
+function setMyPlayer(id) {
+  myPlayerId = id || null;
+  try { id ? localStorage.setItem(myKey, id) : localStorage.removeItem(myKey); } catch {}
+}
 // 대진 없이 출석만 남긴 모임: 마감됐고 취소되지 않았으며 취소되지 않은 경기가 없다.
 const attendanceOnly = meeting => Boolean(meeting.closed) && !meeting.cancellation_reason && !byMeeting(meeting.id).length;
 const planned = meeting => isPlannedMeeting(meeting, data.matches);
@@ -588,11 +598,17 @@ function renderInPlace() {
   const top = anchor?.getBoundingClientRect().top;
   const focused = document.activeElement;
   const focusKey = root.contains(focused) && focused.matches("button") ? JSON.stringify(focused.dataset) : null;
+  // 내 경기 줄과 거기서 옮겨 간 경기 카드는 id로 초점을 되돌린다(줄은 다음 경기가 바뀌면 data 값이 달라진다).
+  const focusId = root.contains(focused) ? focused.id : "";
+  const jumped = focused?.dataset?.jumped;
   render();
   const moved = anchor && document.getElementById(anchor.id);
   if (moved) window.scrollBy({ top: moved.getBoundingClientRect().top - top, behavior: "instant" });
   else window.scrollTo({ top: y, behavior: "instant" });
-  if (focusKey) [...root.querySelectorAll("button")].find(button => JSON.stringify(button.dataset) === focusKey)?.focus({ preventScroll: true });
+  const same = focusId ? document.getElementById(focusId)
+    : focusKey && [...root.querySelectorAll("button")].find(button => JSON.stringify(button.dataset) === focusKey);
+  if (same && jumped !== undefined) same.dataset.jumped = "";
+  same?.focus({ preventScroll: true });
 }
 
 // 코트 예약 장부. 운영진 전용이라 회원 화면에서는 부르지 않는다.
@@ -1146,7 +1162,8 @@ function matchCard(match, meeting, editable) {
     <span class="meta">${[matchMode(match) === "ladder" ? "래더" : "일반", status].filter(Boolean).join(" · ")}</span></span>`;
   const team = key => [match[key + "1"], match[key + "2"]].map(id => {
     const side = returnSide(match, key, id);
-    return `<button type="button" class="profile-name" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>
+    const me = !editable && id === myPlayer();
+    return `<button type="button" class="profile-name${me ? " is-me" : ""}" data-player-profile="${escapeHtml(id)}"><span class="match-player-name">${matchPlayerName(id)}</span>${me ? '<span class="visually-hidden">(나)</span>' : ""}
       ${side ? `<small class="side-tag side-${side}">${returnSides[side]}</small>` : ""}${matchChange(match, id) ? `<span class="delta-break" aria-hidden="true"></span>${deltaChip(matchChange(match, id).delta)}` : ""}</button>`;
   }).join("");
   const outcome = Math.sign(match.score_a - match.score_b);
@@ -1459,6 +1476,41 @@ function shareResultCard() {
   });
 }
 
+// 대진 위의 "내 경기" 줄. 취소되지 않은 경기가 있고 마감 전인 모임에서만 보인다(취소 모임은 publicView가 먼저 걸러 낸다).
+function myMatchPanel(meeting) {
+  if (meeting.closed || !byMeeting(meeting.id).length) return "";
+  const me = myPlayer();
+  const change = '<button type="button" class="secondary" data-public-sheet="me" aria-label="바꾸기 (내 이름)">바꾸기</button>';
+  const panel = body => `<section class="panel my-match" aria-label="내 경기"><div class="my-match-row">${body}</div></section>`;
+  if (!me) return panel(`<p class="my-match-text">내 이름을 고르면 다음 경기를 보여드려요</p>
+    <button type="button" class="secondary" id="my-next" data-public-sheet="me">이름 고르기</button>`);
+  const mine = myMatches(data, meeting.id, me);
+  if (!mine) return panel(`<p class="my-match-text" id="my-next" tabindex="-1">${playerName(me)} 님은 이 모임 대진에 없어요</p>${change}`);
+  if (!mine.next) {
+    const record = [`${mine.wins}승`, mine.draws ? `${mine.draws}무` : "", `${mine.losses}패`].filter(Boolean).join(" ");
+    return panel(`<p class="my-match-text my-match-done" id="my-next" tabindex="-1">${meeting.meeting_date === today() ? "오늘 " : ""}경기 끝 · ${record}</p>${change}`);
+  }
+  const { match, partner, opponents } = mine.next;
+  const label = match.round === currentRound(meeting, byMeeting(meeting.id).sort(sortMatches)) ? "지금 경기" : "다음 경기";
+  return panel(`<button type="button" class="my-match-next" id="my-next" data-my-jump="${escapeHtml(match.id)}">
+      <strong><span>${label} ${escapeHtml(match.round)}순서</span> <span>${escapeHtml(match.court)}</span></strong>
+      <span>파트너 ${matchPlayerName(partner)}</span>
+      <span>상대 ${opponents.map(matchPlayerName).join(" · ")}</span>
+      <span class="my-match-go" aria-hidden="true">›</span>
+    </button>${change}`);
+}
+
+function nameSheet(meeting) {
+  const ids = [...rosterPlayers(meeting), ...byMeeting(meeting.id).flatMap(({ a1, a2, b1, b2 }) => [a1, a2, b1, b2])];
+  const known = new Set(data.players.map(player => player.id));
+  const me = myPlayer();
+  const names = [...new Set(ids)].filter(id => known.has(id)).sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"));
+  return sheetFrame("내 이름 고르기", `<div class="my-pick">${names.map(id =>
+      `<button type="button" class="secondary" data-my-pick="${escapeHtml(id)}" aria-pressed="${id === me}">${matchPlayerName(id)}</button>`).join("")}</div>
+    ${me ? '<button type="button" class="secondary my-pick-clear" data-my-pick="">선택 해제</button>' : ""}
+    <p class="meta">고른 이름은 이 기기의 이 브라우저에만 저장돼요.</p>`);
+}
+
 function publicView() {
   const meeting = data.meetings.find(item => item.id === selected);
   if (!meeting) return '<section class="panel"><h2>공유된 모임이 없습니다</h2><p class="muted">관리자가 대진을 공유하면 이곳에서 확인할 수 있습니다.</p></section>';
@@ -1477,7 +1529,7 @@ function publicView() {
         ${tennistown?.players.length ? '<button type="button" class="secondary" data-public-sheet="tennistown">대회 출전</button>' : ""}
         ${data.players.length ? '<button type="button" class="secondary" data-profile-ranking>랭킹</button>' : ""}
       </div>
-    </section>${result}${matchList(meeting, false)}
+    </section>${result}${myMatchPanel(meeting)}${matchList(meeting, false)}
     ${sheet}
     <dialog id="player-profile" class="public-profile" aria-labelledby="player-profile-title"></dialog>`;
 }
@@ -1553,7 +1605,8 @@ function showPublicSheet() {
   dialog.innerHTML = publicSheet === "calendar" ? calendarSheet()
     : publicSheet === "result" ? sheetFrame("결과 카드", resultCardBody())
     : publicSheet === "roster" ? rosterSheet(meeting)
-    : publicSheet === "tennistown" ? tennistownSheet() : ballSheet(meeting);
+    : publicSheet === "tennistown" ? tennistownSheet()
+    : publicSheet === "me" ? nameSheet(meeting) : ballSheet(meeting);
   dialog.dataset.sheet = publicSheet;
   if (!dialog.open) {
     dialog.showModal();
@@ -2985,8 +3038,11 @@ function render() {
   if (!admin && publicSheet) showPublicSheet();
   if (!admin && roundJump) {
     roundJump = false;
-    debugLog(`scrollIntoView(현재 순서) 호출 전 scrollY=${Math.round(window.scrollY)}`);
-    root.querySelector(".round-group.is-current")?.scrollIntoView({ block: "start" });
+    // 고른 사람이 이 모임 대진에 있으면 내 경기 줄이 화면 밖으로 밀리지 않게 옮기지 않는다.
+    if (!myMatches(data, selected, myPlayer())) {
+      debugLog(`scrollIntoView(현재 순서) 호출 전 scrollY=${Math.round(window.scrollY)}`);
+      root.querySelector(".round-group.is-current")?.scrollIntoView({ block: "start" });
+    }
   }
   for (const group of root.querySelectorAll("[data-player-group]")) {
     if (playerGroups.has(group.id)) group.open = playerGroups.get(group.id);
@@ -3905,6 +3961,25 @@ root.addEventListener("click", event => {
     for (const group of list.querySelectorAll("[data-round-group]")) {
       group.hidden = selectedRound !== null && Number(group.dataset.roundGroup) !== selectedRound;
     }
+    return;
+  }
+  const jumpButton = event.target.closest("[data-my-jump]");
+  if (jumpButton) {
+    const card = document.getElementById("match-" + jumpButton.dataset.myJump);
+    if (!card) return;
+    if (card.closest("[data-round-group]").hidden) root.querySelector('[data-match-round=""]').click();
+    card.dataset.jumped = "";
+    card.scrollIntoView({ block: "center" });
+    card.focus({ preventScroll: true });
+    return;
+  }
+  const pickButton = event.target.closest("[data-my-pick]");
+  if (pickButton) {
+    setMyPlayer(pickButton.dataset.myPick);
+    root.querySelector("#public-sheet")?.close();
+    publicSheet = null;
+    render();
+    root.querySelector("#my-next")?.focus();
     return;
   }
   const typeFilter = event.target.closest("[data-tt-type-filter]");

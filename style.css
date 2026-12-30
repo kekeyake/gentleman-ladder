@@ -1413,3 +1413,25 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 a.result-card-action { border: 1px solid var(--line); border-radius: var(--radius-control); font-weight: 700; text-decoration: none; color: inherit; }
 .result-card-hint { margin: 4px 0 10px; text-align: center; font-weight: 700; }
 .result-card-preview { display: block; width: 100%; height: auto; border-radius: var(--radius-control); }
+
+/* ───────── 회원 화면: 내 다음 경기 ───────── */
+.my-match-row { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 560px; margin-inline: auto; }
+.my-match-row > .secondary { flex: none; min-height: 44px; padding-inline: 10px; white-space: nowrap; }
+.my-match-text { flex: 1; min-width: 0; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.my-match-text:focus { outline: none; }
+.my-match-done { font-size: 1.2rem; font-weight: 800; }
+button.my-match-next, button.my-match-next:hover:not(:disabled) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; flex: 1; justify-items: start; gap: 2px; min-width: 0; min-height: 44px; padding: 8px 10px;
+  border: 0; border-radius: 10px; background: var(--primary-wash); color: var(--ink); text-align: left;
+  font-weight: 500; word-break: keep-all; overflow-wrap: anywhere;
+}
+.my-match-next > * { grid-column: 1; }
+.my-match-next > .my-match-go { grid-column: 2; grid-row: 1 / span 3; align-self: center; color: var(--primary); font-size: 1.5rem; line-height: 1; }
+.my-match-next strong span { display: inline-block; }
+.my-match-next strong { color: var(--primary); font-size: 1.2rem; letter-spacing: -.02em; line-height: 1.3; }
+.my-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin-top: 6px; }
+.my-pick button { min-width: 0; min-height: 44px; padding: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+.my-pick [aria-pressed="true"], .my-pick [aria-pressed="true"]:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: #fff; }
+.my-pick-clear { width: 100%; margin-top: 12px; }
+.public-match .is-me .match-player-name { font-weight: 900; text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+.public-match[data-jumped]:focus { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
