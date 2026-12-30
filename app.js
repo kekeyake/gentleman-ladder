@@ -3108,7 +3108,7 @@ function adminMeetingView() {
       <div class="meeting-actions" role="group" aria-label="모임 관리">
       <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${share}</button>
       ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">링크 복사</button>` : ""}
-      ${meeting.closed || planned(meeting) ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
+      ${meeting.closed || canceled || !byMeeting(meeting.id).length ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>
     </section>
     ${attendanceOnly(meeting) ? attendanceEditor(meeting) : `${planned(meeting) ? attendanceConfirmPanel(meeting) : ""}<div class="meeting-tabs" role="group" aria-label="모임 화면">${tabs}</div>
