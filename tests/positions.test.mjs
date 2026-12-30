@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frequentOpponents, myMatches, ladderYears, yearlyWins } from "../positions.js";
+import { frequentOpponents, myMatches, ladderYears, ladderQuarters, yearlyWins } from "../positions.js";
 
 const member = (id, extra = {}) => ({ id, nickname: id, kind: "member", archived: false, ...extra });
 const players = [..."abcdef"].map(id => member(id)).concat(member("g", { kind: "guest" }), member("old", { archived: true }));
@@ -145,4 +145,40 @@ test("연도: 승수가 같으면 공동 순위이고 그 안에서는 승률, �
 test("연도: 무승부만 있으면 0승 0패, 승률 없음", () => {
   const matches = [on("y27", ["a", "b"], ["c", "d"], 5, 5)];
   assert.deepEqual(table(matches, "2027")[0], ["a", 1, 0, 1, 0, null]);
+});
+
+// 분기: 모임 날짜의 경계를 보려고 분기 앞뒤 날짜를 만든다.
+const quarterDays = ["2027-01-01", "2027-03-31", "2027-04-01", "2027-09-30", "2027-10-01", "2027-12-31", "2028-01-01"];
+const quarterData = matches => ({ players, meetings: quarterDays.map(date => day(date, date)), matches });
+const win = (date, extra) => on(date, ["a", "b"], ["c", "d"], 6, 2, extra);
+const mineIn = (data, year, quarter) => yearlyWins(data, ["a"], year, quarter)[0];
+
+test("분기: 3/31과 4/1, 12/31과 1/1 경계, 다른 해의 같은 분기는 섞이지 않는다", () => {
+  const data = quarterData(quarterDays.map(date => win(date)));
+  assert.deepEqual(ladderQuarters(data, "2027"), [1, 2, 3, 4]);
+  assert.deepEqual(ladderQuarters(data, "2028"), [1]);
+  assert.deepEqual([1, 2, 3, 4].map(quarter => mineIn(data, "2027", quarter).wins), [2, 1, 1, 2]);
+  assert.equal(mineIn(data, "2028", 1).wins, 1);
+});
+
+test("분기: 네 분기의 승·무·패 합은 연간과 같고, 분기를 안 주면 연간이다", () => {
+  const data = quarterData([
+    win("2027-01-01"), on("2027-04-01", ["a", "b"], ["c", "d"], 2, 6),
+    on("2027-09-30", ["a", "b"], ["c", "d"], 5, 5), win("2027-12-31"), win("2028-01-01")
+  ]);
+  const sum = key => ladderQuarters(data, "2027").reduce((total, quarter) => total + mineIn(data, "2027", quarter)[key], 0);
+  assert.deepEqual(["wins", "draws", "losses"].map(sum), [2, 1, 1]);
+  assert.deepEqual(["wins", "draws", "losses"].map(key => mineIn(data, "2027")[key]), [2, 1, 1]);
+});
+
+test("분기: 취소·미입력·일반·조건 미달 경기만 있는 분기와 기록 없는 분기는 빠진다", () => {
+  const data = {
+    players, meetings: [day("f", "2027-02-01"), day("s", "2027-05-01", { courts: ["1코트"] })],
+    matches: [on("f", ["a", "b"], ["c", "d"], 6, 2, { canceled: true }), on("f", ["a", "b"], ["c", "d"], null, null),
+      on("f", ["a", "b"], ["c", "d"], 6, 2, { mode: "casual" }), on("s", ["a", "b"], ["c", "d"], 6, 2)]
+  };
+  assert.deepEqual(ladderQuarters(data, "2027"), []);
+  assert.deepEqual(yearlyWins(data, ids, "2027", 1), []);
+  assert.deepEqual(ladderQuarters(quarterData([win("2027-04-01")]), "2027"), [2]);
+  assert.deepEqual(yearlyWins(quarterData([win("2027-04-01")]), ids, "2027", 3), []);
 });

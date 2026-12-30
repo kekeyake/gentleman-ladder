@@ -1,5 +1,5 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v15";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents, myMatches, ladderYears, yearlyWins } from "./positions.js?v=7";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents, myMatches, ladderYears, yearlyWins } from "./positions.js?v=8";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { resultSummary, resultText } from "./result.js?v=1";
 import { drawResultCard } from "./resultcard.js?v=1";
