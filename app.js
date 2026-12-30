@@ -2546,10 +2546,17 @@ function confirmAttendance(action, form, id, planned) {
   return window.confirm(`${meetingDateText({ meeting_date: date })} ${question}${duplicate}`);
 }
 
+// 공개 버튼 이름. 이 버튼을 가리키는 안내도 같은 이름을 쓴다.
+function shareLabel(meeting) {
+  if (meeting.shared) return "공유 중지";
+  if (meeting.cancellation_reason) return "취소 공지 공개";
+  return byMeeting(meeting.id).length ? "대진 공개" : "일정 공개";
+}
+
 // 예정 모임의 출석 확정. 시작 시간 전에는 누를 수 없다.
 function attendanceConfirmPanel(meeting) {
   const waiting = !hasStarted(meeting);
-  return `<section class="panel stack attendance-confirm"${waiting ? ` data-wait="${meeting.id}"` : ""}><h2>출석 확정</h2>${waiting
+  return `<section class="panel stack attendance-confirm"${waiting ? ` data-wait="${meeting.id}"` : ""}><h2>출석 확정</h2><p class="meta">대진 없이 모인 날에만 눌러 주세요. 대진을 저장하면 이 칸은 사라져요</p>${waiting
     ? `<p class="meta">${meetingDateText(meeting)} ${escapeHtml(meeting.starts_at.slice(0, 5))}부터 확정할 수 있어요</p><button type="button" disabled>출석 확정</button>`
     : `<form class="stack" data-action="attendance-confirm" data-id="${meeting.id}">${attendanceFields(meeting)}<button>출석 확정</button></form>`}</section>`;
 }
@@ -2564,7 +2571,7 @@ function unconfirmedNotice() {
 function attendanceEditor(meeting) {
   const hasResults = data.matches.some(match => match.meeting_id === meeting.id && (isScored(match) || match.score_entry_locked));
   return `<section class="panel stack"><h2>참석 ${meeting.roster.length}명</h2><p class="meta">대진 없이 진행한 모임</p>
-    ${meeting.shared ? "" : '<p class="meta">비공개 상태라 출석에 들어가지 않습니다. 대진 공개를 눌러 주세요.</p>'}
+    ${meeting.shared ? "" : `<p class="meta">비공개 상태라 출석에 들어가지 않습니다. ${shareLabel(meeting)}를 눌러 주세요.</p>`}
     <form class="stack" data-action="attendance-edit" data-id="${meeting.id}">${attendanceFields(meeting)}<button>출석 저장</button></form>
     <div class="meeting-delete-row"><span class="meta">시간·코트를 고치거나 다시 확정하려면 되돌리세요.</span>
       <button type="button" class="secondary" data-click="unconfirm-attendance" data-id="${meeting.id}">확정 취소</button></div>
@@ -3088,15 +3095,18 @@ function adminMeetingView() {
         ? matchList(meeting, true) + automaticSchedulePanel(meeting) + addMatchPanel(meeting)
         : automaticSchedulePanel(meeting) + addMatchPanel(meeting) + matchList(meeting, true)
   }[meetingTab]();
+  const share = shareLabel(meeting);
+  const restored = restoredMeeting === meeting.id && !meeting.shared && !canceled;
   return `${unconfirmedNotice()}<section class="panel stack meeting-head">
       <div class="meeting-head-select">${meetingSelector()}
         <button type="button" class="secondary" data-click="new-meeting">새 모임</button></div>
       <div class="row">${meetingSchedule(meeting)}${canceled ? meetingCanceledBadge : meeting.closed ? '<span class="badge">마감됨</span>'
         : `<span class="badge ${meeting.shared ? "live" : ""}">${meeting.shared ? "공개 중" : "공유 전"}</span>`}</div>
       ${canceled ? meetingCancellationNotice(meeting) : ""}
-      ${restoredMeeting === meeting.id && !meeting.shared && !canceled ? '<p class="meeting-restored"><strong>회원에게는 아직 안 보여요.</strong> 복구한 모임은 비공개예요. 다시 보이게 하려면 대진 공개를 누르세요.</p>' : ""}
+      ${restored ? `<p class="meeting-restored"><strong>회원에게는 아직 안 보여요.</strong> 복구한 모임은 비공개예요. 다시 보이게 하려면 ${share}를 누르세요.</p>` : ""}
+      ${share !== "일정 공개" || meeting.closed || restored ? "" : `<p class="meta">대진이 없어도 공개할 수 있어요. 회원에게 ${meeting.roster.length ? `일정과 참가 예정 ${meeting.roster.length}명이` : "일정이"} 보여요</p>`}
       <div class="meeting-actions" role="group" aria-label="모임 관리">
-      <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${meeting.shared ? "공유 중지" : canceled ? "취소 공지 공개" : "대진 공개"}</button>
+      <button type="button"${meeting.shared ? ' class="secondary"' : ""} data-click="share" data-id="${meeting.id}">${share}</button>
       ${meeting.shared ? `<button type="button" class="secondary" data-click="copy" data-id="${meeting.id}">링크 복사</button>` : ""}
       ${meeting.closed || planned(meeting) ? "" : `<button type="button" class="secondary meeting-close" data-click="close" data-id="${meeting.id}">모임 마감</button>`}
       </div>
@@ -4559,7 +4569,7 @@ root.addEventListener("click", event => {
   }
   if (click === "unconfirm-attendance") {
     if (!meeting || !attendanceOnly(meeting)) return;
-    if (!meeting.shared) { message("비공개 모임은 먼저 대진 공개를 눌러 주세요.", true); return; }
+    if (!meeting.shared) { message(`비공개 모임은 먼저 ${shareLabel(meeting)}를 눌러 주세요.`, true); return; }
     if (!window.confirm(`${meetingDateText(meeting)} 출석 확정을 취소할까요? 출석 집계에서 빠지고, 다시 확정해야 합니다.`)) return;
     run(button, async () => {
       try {
