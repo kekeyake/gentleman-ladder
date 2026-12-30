@@ -1916,7 +1916,10 @@ function yearSwitch(years) {
 // 한 해(또는 고른 분기)의 래더 전적. 배치 여부와 상관없이 ratings(임시 랭킹과 같은 범위)의 선수를 모두 센다.
 function yearTable(ratings, currentPlayer = null) {
   const rows = yearlyWins(data, ratings.map(player => player.id), rankingYear, rankingQuarter);
-  const period = `${rankingYear}년${rankingQuarter ? ` ${rankingQuarter}분기(${rankingQuarter * 3 - 2}~${rankingQuarter * 3}월)` : ""}`;
+  // 그 해 기록이 한 분기뿐이면 연간이어도 그 분기를 적는다.
+  const found = ladderQuarters(data, rankingYear);
+  const quarter = rankingQuarter || (found.length === 1 ? found[0] : 0);
+  const period = `${rankingYear}년${quarter ? ` ${quarter}분기(${quarter * 3 - 2}~${quarter * 3}월)` : ""}`;
   if (!rows.length) return `<p class="muted">${period} 래더 기록이 있는 선수가 없어요.</p>`;
   return `<p class="meta rating-list-note">${period} 래더 전적이에요. 승률은 무승부를 빼고 계산해요</p>
     <table class="attendance-table"><thead><tr><th scope="col">순위 · 선수</th><th scope="col">전적</th><th scope="col">승률</th></tr></thead>
