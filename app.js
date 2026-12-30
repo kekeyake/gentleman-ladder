@@ -1345,13 +1345,31 @@ function matchCountSummary(meeting, matches, { id, open = false, draft = [] }) {
   </details>`;
 }
 
+// 예정 모임의 참가자: 레이팅과 래더 전적. 줄을 누르면 프로필이 열린다. 게스트의 시작 점수는 보이지 않는다.
+function plannedRoster(ids, ratings) {
+  if (!ids.length) return '<p class="meta">아직 정해진 참가자가 없어요</p>';
+  const guests = ids.filter(id => isGuest(playerById(id))).length;
+  return `<p class="meta">클럽원 ${ids.length - guests}명${guests ? ` · 게스트 ${guests}명` : ""}</p>
+    <ul class="meeting-roster-list planned-roster">${ids.map(id => {
+      const rating = ratings.get(id);
+      const played = Boolean(rating?.matches);
+      return `<li><button type="button" data-player-profile="${escapeHtml(id)}">
+        <span class="roster-player-name">${matchPlayerName(id)}</span>
+        <span class="roster-player-count">${played ? `${Math.round(rating.rating).toLocaleString("ko-KR")}점` : ""}</span>
+        <span class="meta roster-player-stats">${played ? `래더 ${rating.wins}승 ${rating.losses}패${rating.draws ? ` ${rating.draws}무` : ""}` : "래더 기록 없음"}</span>
+        <span class="roster-chevron" aria-hidden="true">›</span></button></li>`;
+    }).join("")}</ul>`;
+}
+
 function meetingRoster(meeting) {
   const matches = byMeeting(meeting.id).sort(sortMatches);
   const ids = meeting.roster ?? matches.flatMap(({a1, a2, b1, b2}) => [a1, a2, b1, b2]);
   const players = [...new Set(ids)].sort((a, b) => nickname(a).localeCompare(nickname(b), "ko"));
   const ratings = new Map(calculateRatings().map(player => [player.id, player]));
   const todayChanges = id => matches.map(match => matchChange(match, id)).filter(Boolean);
-  if (attendanceOnly(meeting) || planned(meeting)) return `<details class="meeting-roster"><summary>${rosterLabel(meeting)} · ${players.length}명</summary>
+  if (planned(meeting)) return `<details class="meeting-roster"><summary>${rosterLabel(meeting)} · ${players.length}명</summary>
+    ${plannedRoster(players, ratings)}</details>`;
+  if (attendanceOnly(meeting)) return `<details class="meeting-roster"><summary>${rosterLabel(meeting)} · ${players.length}명</summary>
     <ul class="meeting-roster-list attendance-names">${players.map(id => `<li><span class="roster-player-name">${matchPlayerName(id)}</span></li>`).join("")}</ul></details>`;
   return `<details class="meeting-roster"><summary>참가 명단 · ${players.length}명</summary>
     ${players.length ? `<ul class="meeting-roster-list">${players.map(id => {
@@ -4261,6 +4279,8 @@ root.addEventListener("click", event => {
     const toggleRivals = profileButton.hasAttribute("data-profile-rivals");
     if (toggleRivals) fullRivals = !fullRivals;
     const fromRanking = profileButton.dataset.playerProfile && profileButton.closest("#player-profile");
+    // 아이폰은 눌러도 버튼에 초점이 가지 않는다. 프로필을 닫으면 누른 이름으로 돌아오도록 먼저 둔다.
+    if (profileButton.closest("#public-sheet")) profileButton.focus({ preventScroll: true });
     showPlayerProfile();
     // 랭킹 표에서 고른 선수는 이미 열린 다이얼로그 안에서 바뀌므로, 새로 연 것처럼 맨 위와 이름에서 시작한다.
     if (fromRanking) {
