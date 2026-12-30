@@ -1,5 +1,5 @@
 import { calculateRatingDetails, ladderEligibility, matchStakes, modeResolver, placementMatches, scoreKind, teamExpected } from "./rating.js?v=rating-v15";
-import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents, myMatches } from "./positions.js?v=7";
+import { returnSides, returnSide, playerHistory, recordSummary, sideSummary, primaryPosition, pairStats, bestPartners, pairMinGames, frequentOpponents, myMatches, ladderYears, yearlyWins } from "./positions.js?v=7";
 import { judgeTennistown, tennistownTiers } from "./tennistown.js?v=1";
 import { resultSummary, resultText } from "./result.js?v=1";
 import { drawResultCard } from "./resultcard.js?v=1";
@@ -91,6 +91,8 @@ const recentProfileMatches = 3;
 const shownRivals = 3;
 let ratingSort = "rating";
 let showRatingGuests = false;
+let rankingYear = "all"; // 다승순에서 고른 해
+let publicRankingSort = "rating"; // 회원 랭킹에서 프로필에 다녀올 때 다승순을 기억한다
 let registrationReview;
 let balls = null;
 // 클럽 운영 장부(코트 예약). 운영진만 읽고, 못 불러오면 null.
@@ -1672,6 +1674,7 @@ function tennistownCard(playerId) {
 function showPlayerProfile() {
   const dialog = root.querySelector("#player-profile");
   const opening = !dialog.open;
+  if (opening && !admin) { publicRankingSort = "rating"; rankingYear = "all"; }
   const rows = playerHistory(data, profilePlayer, profileFilter);
   const summary = recordSummary(rows);
   const bySide = sideSummary(rows);
@@ -1882,6 +1885,31 @@ function playRatingTrend(container) {
   requestAnimationFrame(frame);
 }
 
+// 기록이 있는 해가 둘 이상일 때만 고를 수 있다. 고른 해가 데이터에서 사라지면 전체로 돌아간다.
+function rankingYears() {
+  const years = ladderYears(data);
+  if (years.length < 2 || !years.includes(rankingYear)) rankingYear = "all";
+  return years;
+}
+
+function yearSwitch(years) {
+  if (years.length < 2) return "";
+  return `<div class="rating-segment ranking-year" role="group" aria-label="전적 기간">${["all", ...years].map(year =>
+    `<button type="button" class="secondary" data-ranking-year="${year}" aria-pressed="${rankingYear === year}">${year === "all" ? "전체" : `${year}년`}</button>`).join("")}</div>`;
+}
+
+// 한 해의 래더 전적. 배치 여부와 상관없이 ratings(임시 랭킹과 같은 범위)의 선수를 모두 센다.
+function yearTable(ratings, currentPlayer = null) {
+  const rows = yearlyWins(data, ratings.map(player => player.id), rankingYear);
+  if (!rows.length) return `<p class="muted">${rankingYear}년 래더 기록이 있는 선수가 없어요.</p>`;
+  return `<p class="meta rating-list-note">${rankingYear}년 래더 전적이에요. 승률은 무승부를 빼고 계산해요</p>
+    <table class="attendance-table"><thead><tr><th scope="col">순위 · 선수</th><th scope="col">전적</th><th scope="col">승률</th></tr></thead>
+    <tbody>${rows.map(row => `<tr${row.id === currentPlayer ? ' class="rating-current" aria-current="true"' : ""}>
+      <th scope="row"><div class="rating-player"><span class="rating-rank${row.rank === 1 ? " rating-rank-first" : ""}">${row.rank}<small>위</small></span>
+        <button type="button" class="profile-name" data-player-profile="${escapeHtml(row.id)}">${matchPlayerName(row.id)}</button></div></th>
+      <td>${pairRecord(row)}</td><td>${row.rate === null ? "—" : `${row.rate}%`}</td></tr>`).join("")}</tbody></table>`;
+}
+
 let rankingBoard = null;
 
 function rankingBoardSwitch(official, provisional, board, attribute) {
@@ -1895,6 +1923,9 @@ function rankingBoardSwitch(official, provisional, board, attribute) {
 }
 
 function showPublicRanking(dialog, sort = "rating") {
+  publicRankingSort = sort;
+  const years = sort === "wins" ? rankingYears() : [];
+  const byYear = sort === "wins" && rankingYear !== "all";
   const { official, provisional } = playerRanks();
   const board = rankingBoard ?? (official.length >= 3 ? "official" : "provisional");
   const boardRankings = board === "official" ? official : provisional;
@@ -1908,9 +1939,9 @@ function showPublicRanking(dialog, sort = "rating") {
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
     <div class="profile-body">
-      ${sort === "pairs" ? `${sortSwitch}${pairRanking()}` : sort === "attendance" ? `${sortSwitch}${attendanceBoard(profilePlayer)}` : `${rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
+      ${sort === "pairs" ? `${sortSwitch}${pairRanking()}` : sort === "attendance" ? `${sortSwitch}${attendanceBoard(profilePlayer)}` : `${byYear ? "" : rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
       ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
-      ${sortSwitch}${rankings.length ? ratingTable(rankings, profilePlayer) : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
+      ${sortSwitch}${yearSwitch(years)}${byYear ? yearTable(provisional, profilePlayer) : rankings.length ? ratingTable(rankings, profilePlayer) : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
     </div>`;
   dialog.scrollTop = 0;
 }
@@ -2802,21 +2833,25 @@ function ratingPanel() {
   const ratings = ratingSort === "wins" ? winsRanked(boardRatings) : boardRatings;
   const sortButton = (mode, label) => `<button type="button" class="secondary" data-rating-sort="${mode}" aria-pressed="${ratingSort === mode}">${label}</button>`;
   const rated = ratingSort === "rating" || ratingSort === "wins";
+  const years = ratingSort === "wins" ? rankingYears() : [];
+  const byYear = ratingSort === "wins" && rankingYear !== "all";
   return `<section id="ratings-panel" class="panel rating-panel">
     <h3>전체 랭킹</h3>
     <div class="row rating-toolbar">
       <p class="meta">${rated ? "래더 복식 기록으로 계산합니다." : ""}</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
-    ${rated ? rankingBoardSwitch(official, provisional, board, "data-rating-board") : ""}
+    ${rated && !byYear ? rankingBoardSwitch(official, provisional, board, "data-rating-board") : ""}
     <div class="rating-controls">
       <div class="rating-segment rating-sort" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}${sortButton("attendance","출석")}${sortButton("pairs","페어")}</div>
+      ${yearSwitch(years)}
       ${!rated ? "" : `<div class="rating-segment" role="group" aria-label="게스트 표시">
         <button type="button" class="secondary" data-rating-guests="exclude" aria-pressed="${!showRatingGuests}">게스트 제외</button>
         <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
       </div>`}
     </div>
     ${ratingSort === "attendance" ? attendanceBoard() : ratingSort === "pairs" ? pairRanking()
+      : byYear ? yearTable(provisional)
       : ratings.length ? ratingTable(ratings) : `<p class="muted">${board === "official" ? "아직 배치를 마친 선수가 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
   </section>
   <section class="panel stack" id="rating-export">
@@ -4092,6 +4127,15 @@ root.addEventListener("click", event => {
     downloadCsv(csvButton.dataset.csv);
     return;
   }
+  const yearButton = event.target.closest("[data-ranking-year]");
+  if (yearButton) {
+    rankingYear = yearButton.dataset.rankingYear;
+    const dialog = yearButton.closest("#player-profile");
+    if (dialog) showPublicRanking(dialog, "wins");
+    else render();
+    (dialog ?? root).querySelector(`[data-ranking-year="${rankingYear}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const sortButton = event.target.closest("[data-rating-sort]");
   if (sortButton) {
     ratingSort = sortButton.dataset.ratingSort;
@@ -4110,7 +4154,9 @@ root.addEventListener("click", event => {
       // 상단 `랭킹` 버튼으로 바로 열면 돌아갈 프로필이 없다.
       if (!dialog.open) profilePlayer = undefined;
       profileScrollTop = dialog.scrollTop;
-      showPublicRanking(dialog);
+      // 새로 열면 레이팅순·전체부터, 프로필에서 돌아오면 다승순과 고른 해를 유지한다.
+      if (!dialog.open) rankingYear = "all";
+      showPublicRanking(dialog, dialog.open && publicRankingSort === "wins" ? "wins" : "rating");
       if (!dialog.open) dialog.showModal();
       dialog.scrollTop = 0;
       dialog.querySelector("#player-profile-title").focus({preventScroll:true});
