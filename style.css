@@ -1441,10 +1441,20 @@ button.my-match-next, button.my-match-next:hover:not(:disabled) {
 /* 운영: 분기 줄은 연도 선택 바로 아래에 같은 폭으로 둔다. */
 .ranking-period { display: grid; grid-column: 1 / -1; gap: 6px; }
 .ranking-period > div { margin-bottom: 0; }
-/* 넓은 화면: 정렬·게스트 줄은 그대로 두고 연도·분기는 정렬 버튼 아래 같은 폭으로 내린다. */
-@media (min-width: 621px) { .ranking-period { order: 1; flex-basis: 100%; grid-template-columns: minmax(0, 320px); } }
+/* 넓은 화면: 게스트 선택은 탭 오른쪽, 연도·분기는 그 아래 줄에 탭과 같은 폭. 휴대폰: 연도·분기 아래에 게스트 선택. */
+@media (min-width: 621px) {
+  .rating-controls .guests-narrow { display: none; }
+  .ranking-period { flex-basis: 100%; grid-template-columns: minmax(0, 320px); }
+}
+@media (max-width: 620px) { .rating-controls .guests-wide { display: none; } }
+/* 정식/임시 설명과 표 안내 문구가 한 덩어리로 보이지 않게 띄운다. */
+.ranking-board ~ .rating-list-note { margin-top: 18px; }
 /* 회원 랭킹: 바로 위 정렬 버튼(300px)과 같은 폭. 해가 많아지면 넘치지 않고 다음 줄로 내려간다. */
 .profile-body :is(.ranking-year, .ranking-quarter) { width: 300px; max-width: 100%; flex-wrap: wrap; }
 .profile-body :is(.ranking-year, .ranking-quarter) button { flex: 1 0 auto; }
 /* 이름이 줄바꿈돼도 왼쪽에 맞춘다(출석 표·연도 표). */
 .attendance-table .profile-name { justify-content: flex-start; text-align: left; }
+
+/* 전체 랭킹만: 탭마다 내용 길이가 달라도 창과 탭 줄이 움직이지 않게 높이를 최대 높이로 고정한다(선수 프로필은 그대로). */
+@media (width > 620px) { #player-profile.public-profile:has(.profile-ranking-sort) { height: min(780px, calc(100dvh - 48px)); } }
+@media (max-width: 620px) { #player-profile:has(.profile-ranking-sort) { height: 86dvh; } }

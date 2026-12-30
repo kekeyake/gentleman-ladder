@@ -1959,9 +1959,10 @@ function showPublicRanking(dialog, sort = "rating") {
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
     <div class="profile-body">
-      ${sort === "pairs" ? `${sortSwitch}${pairRanking()}` : sort === "attendance" ? `${sortSwitch}${attendanceBoard(profilePlayer)}` : `${byYear ? "" : rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
+      ${sortSwitch}${sort === "pairs" ? pairRanking() : sort === "attendance" ? attendanceBoard(profilePlayer) : `${yearSwitch(years)}${quarterSwitch(quarters)}
+      ${byYear ? "" : rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
       ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
-      ${sortSwitch}${yearSwitch(years)}${quarterSwitch(quarters)}${byYear ? yearTable(provisional, profilePlayer) : rankings.length ? ratingTable(rankings, profilePlayer) : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
+      ${byYear ? yearTable(provisional, profilePlayer) : rankings.length ? ratingTable(rankings, profilePlayer) : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
     </div>`;
   dialog.scrollTop = 0;
 }
@@ -2856,21 +2857,23 @@ function ratingPanel() {
   const years = ratingSort === "wins" ? rankingYears() : [];
   const byYear = ratingSort === "wins" && rankingYear !== "all";
   const quarters = ratingSort === "wins" ? rankingQuarters() : [];
+  const guestSwitch = place => !rated ? "" : `<div class="rating-segment ${place}" role="group" aria-label="게스트 표시">
+        <button type="button" class="secondary" data-rating-guests="exclude" aria-pressed="${!showRatingGuests}">게스트 제외</button>
+        <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
+      </div>`;
   return `<section id="ratings-panel" class="panel rating-panel">
     <h3>전체 랭킹</h3>
     <div class="row rating-toolbar">
       <p class="meta">${rated ? "래더 복식 기록으로 계산합니다." : ""}</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
-    ${rated && !byYear ? rankingBoardSwitch(official, provisional, board, "data-rating-board") : ""}
     <div class="rating-controls">
       <div class="rating-segment rating-sort" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}${sortButton("attendance","출석")}${sortButton("pairs","페어")}</div>
+      ${guestSwitch("guests-wide")}
       ${years.length < 2 ? "" : `<div class="ranking-period">${yearSwitch(years)}${quarterSwitch(quarters)}</div>`}
-      ${!rated ? "" : `<div class="rating-segment" role="group" aria-label="게스트 표시">
-        <button type="button" class="secondary" data-rating-guests="exclude" aria-pressed="${!showRatingGuests}">게스트 제외</button>
-        <button type="button" class="secondary" data-rating-guests="include" aria-pressed="${showRatingGuests}">게스트 포함</button>
-      </div>`}
+      ${guestSwitch("guests-narrow")}
     </div>
+    ${rated && !byYear ? rankingBoardSwitch(official, provisional, board, "data-rating-board") : ""}
     ${ratingSort === "attendance" ? attendanceBoard() : ratingSort === "pairs" ? pairRanking()
       : byYear ? yearTable(provisional)
       : ratings.length ? ratingTable(ratings) : `<p class="muted">${board === "official" ? "아직 배치를 마친 선수가 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : data.players.length && !showRatingGuests ? "표시할 클럽원이 없습니다. 게스트 포함을 선택하면 게스트를 볼 수 있습니다." : "등록된 선수가 없습니다."}</p>`}
@@ -4126,7 +4129,7 @@ root.addEventListener("click", event => {
     const mode = guestButton.dataset.ratingGuests;
     showRatingGuests = mode === "include";
     render();
-    root.querySelector(`[data-rating-guests="${mode}"]`)?.focus();
+    [...root.querySelectorAll(`[data-rating-guests="${mode}"]`)].find(button => button.offsetParent)?.focus();
     return;
   }
   const boardButton = event.target.closest("[data-profile-ranking-board], [data-rating-board]");
