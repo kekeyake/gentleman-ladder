@@ -1436,11 +1436,15 @@ button.my-match-next, button.my-match-next:hover:not(:disabled) {
 .public-match .is-me .match-player-name { font-weight: 900; text-decoration-color: currentColor; text-decoration-thickness: 2px; }
 .public-match[data-jumped]:focus { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
-/* 다승순의 연도 선택 */
-.ranking-year { margin-bottom: 8px; }
-.rating-controls .ranking-year { grid-column: 1 / -1; margin-bottom: 0; }
+/* 다승순의 연도·분기 선택 */
+.ranking-year, .ranking-quarter { margin-bottom: 8px; }
+/* 운영: 분기 줄은 연도 선택 바로 아래에 같은 폭으로 둔다. */
+.ranking-period { display: grid; grid-column: 1 / -1; gap: 6px; }
+.ranking-period > div { margin-bottom: 0; }
+/* 넓은 화면: 정렬·게스트 줄은 그대로 두고 연도·분기는 정렬 버튼 아래 같은 폭으로 내린다. */
+@media (min-width: 621px) { .ranking-period { order: 1; flex-basis: 100%; grid-template-columns: minmax(0, 320px); } }
 /* 회원 랭킹: 바로 위 정렬 버튼(300px)과 같은 폭. 해가 많아지면 넘치지 않고 다음 줄로 내려간다. */
-.profile-body .ranking-year { width: 300px; max-width: 100%; flex-wrap: wrap; }
-.profile-body .ranking-year button { flex: 1 0 auto; }
+.profile-body :is(.ranking-year, .ranking-quarter) { width: 300px; max-width: 100%; flex-wrap: wrap; }
+.profile-body :is(.ranking-year, .ranking-quarter) button { flex: 1 0 auto; }
 /* 이름이 줄바꿈돼도 왼쪽에 맞춘다(출석 표·연도 표). */
 .attendance-table .profile-name { justify-content: flex-start; text-align: left; }
