@@ -1954,12 +1954,13 @@ function showPublicRanking(dialog, sort = "rating") {
         ${Object.entries({rating:"레이팅순",wins:"다승순",attendance:"출석",pairs:"페어"}).map(([key, label]) =>
           `<button type="button" class="secondary" data-profile-ranking-sort="${key}" aria-pressed="${sort === key}">${label}</button>`).join("")}
       </div>`;
-  dialog.innerHTML = `<div class="profile-top row"><div class="profile-ranking-heading">
+  dialog.innerHTML = `<div class="profile-sticky ranking-head"><div class="profile-top row"><div class="profile-ranking-heading">
     ${profilePlayer ? '<button type="button" class="secondary profile-header-button profile-icon-button" data-profile-back aria-label="선수 상세로 돌아가기"><span aria-hidden="true">←</span></button>' : ""}
     <h2 id="player-profile-title" tabindex="-1">전체 랭킹</h2></div>
     <button type="button" class="secondary profile-header-button profile-icon-button" data-profile-close aria-label="전체 랭킹 닫기"><span aria-hidden="true">×</span></button></div>
+    <div class="ranking-head-tabs">${sortSwitch}</div></div>
     <div class="profile-body">
-      ${sortSwitch}${sort === "pairs" ? pairRanking() : sort === "attendance" ? attendanceBoard(profilePlayer) : `${yearSwitch(years)}${quarterSwitch(quarters)}
+      ${sort === "pairs" ? pairRanking() : sort === "attendance" ? attendanceBoard(profilePlayer) : `${yearSwitch(years)}${quarterSwitch(quarters)}
       ${byYear ? "" : rankingBoardSwitch(official, provisional, board, "data-profile-ranking-board")}
       ${isGuest(data.players.find(player => player.id === profilePlayer)) ? '<p class="meta">게스트는 클럽원 순위 집계 대상에서 제외됩니다.</p>' : ""}
       ${byYear ? yearTable(provisional, profilePlayer) : rankings.length ? ratingTable(rankings, profilePlayer) : `<p class="muted">${board === "official" ? "아직 배치를 마친 클럽원이 없어요. 임시 랭킹에서 지금 순위를 볼 수 있어요." : "표시할 클럽원이 없습니다."}</p>`}`}
@@ -2867,12 +2868,14 @@ function ratingPanel() {
       <p class="meta">${rated ? "래더 복식 기록으로 계산합니다." : ""}</p>
       <button type="button" class="secondary rating-refresh" data-click="refresh-ratings">새로고침</button>
     </div>
-    <div class="rating-controls">
+    <div class="ranking-bar">
       <div class="rating-segment rating-sort" role="group" aria-label="정렬">${sortButton("rating","레이팅순")}${sortButton("wins","다승순")}${sortButton("attendance","출석")}${sortButton("pairs","페어")}</div>
       ${guestSwitch("guests-wide")}
+    </div>
+    ${!rated && years.length < 2 ? "" : `<div class="rating-controls">
       ${years.length < 2 ? "" : `<div class="ranking-period">${yearSwitch(years)}${quarterSwitch(quarters)}</div>`}
       ${guestSwitch("guests-narrow")}
-    </div>
+    </div>`}
     ${rated && !byYear ? rankingBoardSwitch(official, provisional, board, "data-rating-board") : ""}
     ${ratingSort === "attendance" ? attendanceBoard() : ratingSort === "pairs" ? pairRanking()
       : byYear ? yearTable(provisional)
@@ -2886,6 +2889,19 @@ function ratingPanel() {
       <button type="button" class="secondary" data-csv="changes">경기별 변동 CSV</button>
     </div>
   </section>`;
+}
+
+// 운영 랭킹: 탭 줄이 화면 위에 붙을 만큼 내려온 상태에서 목록을 바꾸면, 붙은 채로 새 내용의 처음부터 보인다.
+function renderRanking() {
+  const y = window.scrollY;
+  render();
+  const panel = root.querySelector("#ratings-panel");
+  // 탭 줄의 원래 자리: 위 도구 줄 아래 2px(겹쳐진 여백).
+  const top = panel.querySelector(".rating-toolbar").getBoundingClientRect().bottom + window.scrollY + 2;
+  const stuck = y >= top - 1;
+  // 새 목록이 짧으면 그 자리까지 내려갈 수 없으므로 칸을 화면 높이만큼 남긴다.
+  if (stuck) panel.style.minHeight = `${top - panel.getBoundingClientRect().top - window.scrollY + window.innerHeight}px`;
+  window.scrollTo({ top: stuck ? top : y, behavior: "instant" });
 }
 
 function csvCell(value) {
@@ -4128,8 +4144,8 @@ root.addEventListener("click", event => {
   if (guestButton) {
     const mode = guestButton.dataset.ratingGuests;
     showRatingGuests = mode === "include";
-    render();
-    [...root.querySelectorAll(`[data-rating-guests="${mode}"]`)].find(button => button.offsetParent)?.focus();
+    renderRanking();
+    [...root.querySelectorAll(`[data-rating-guests="${mode}"]`)].find(button => button.offsetParent)?.focus({ preventScroll: true });
     return;
   }
   const boardButton = event.target.closest("[data-profile-ranking-board], [data-rating-board]");
@@ -4141,8 +4157,8 @@ root.addEventListener("click", event => {
       dialog.querySelector(`[data-profile-ranking-board="${rankingBoard}"]`)?.focus({preventScroll:true});
     } else {
       adminRankingBoard = boardButton.dataset.ratingBoard;
-      render();
-      root.querySelector(`[data-rating-board="${adminRankingBoard}"]`)?.focus();
+      renderRanking();
+      root.querySelector(`[data-rating-board="${adminRankingBoard}"]`)?.focus({ preventScroll: true });
     }
     return;
   }
@@ -4159,15 +4175,15 @@ root.addEventListener("click", event => {
     if (quarter) rankingQuarter = Number(quarter);
     const dialog = periodButton.closest("#player-profile");
     if (dialog) showPublicRanking(dialog, "wins");
-    else render();
+    else renderRanking();
     (dialog ?? root).querySelector(year ? `[data-ranking-year="${year}"]` : `[data-ranking-quarter="${quarter}"]`)?.focus({ preventScroll: true });
     return;
   }
   const sortButton = event.target.closest("[data-rating-sort]");
   if (sortButton) {
     ratingSort = sortButton.dataset.ratingSort;
-    render();
-    root.querySelector(`[data-rating-sort="${ratingSort}"]`)?.focus();
+    renderRanking();
+    root.querySelector(`[data-rating-sort="${ratingSort}"]`)?.focus({ preventScroll: true });
     return;
   }
   const rankingButton = event.target.closest("[data-profile-ranking], [data-profile-back], [data-profile-ranking-sort]");

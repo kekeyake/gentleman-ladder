@@ -1394,7 +1394,6 @@ button.cb-cell:focus-visible { outline: 3px solid var(--focus-ring); outline-off
 .new-ball { display: flex; width: fit-content; }
 .new-ball[hidden] { display: none; }
 .attendance-names li { padding: 10px 0; }
-.rating-controls .rating-sort { grid-column: 1 / -1; }
 .attendance-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .attendance-table th, .attendance-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 .attendance-table thead { background: var(--surface-muted); font-size: .82rem; }
@@ -1444,9 +1443,10 @@ button.my-match-next, button.my-match-next:hover:not(:disabled) {
 /* 넓은 화면: 게스트 선택은 탭 오른쪽, 연도·분기는 그 아래 줄에 탭과 같은 폭. 휴대폰: 연도·분기 아래에 게스트 선택. */
 @media (min-width: 621px) {
   .rating-controls .guests-narrow { display: none; }
+  .rating-controls:not(:has(.ranking-period)) { display: none; }
   .ranking-period { flex-basis: 100%; grid-template-columns: minmax(0, 320px); }
 }
-@media (max-width: 620px) { .rating-controls .guests-wide { display: none; } }
+@media (max-width: 620px) { .ranking-bar .guests-wide { display: none; } }
 /* 정식/임시 설명과 표 안내 문구가 한 덩어리로 보이지 않게 띄운다. */
 .ranking-board ~ .rating-list-note { margin-top: 18px; }
 /* 회원 랭킹: 바로 위 정렬 버튼(300px)과 같은 폭. 해가 많아지면 넘치지 않고 다음 줄로 내려간다. */
@@ -1458,3 +1458,15 @@ button.my-match-next, button.my-match-next:hover:not(:disabled) {
 /* 전체 랭킹만: 탭마다 내용 길이가 달라도 창과 탭 줄이 움직이지 않게 높이를 최대 높이로 고정한다(선수 프로필은 그대로). */
 @media (width > 620px) { #player-profile.public-profile:has(.profile-ranking-sort) { height: min(780px, calc(100dvh - 48px)); } }
 @media (max-width: 620px) { #player-profile:has(.profile-ranking-sort) { height: 86dvh; } }
+
+/* 전체 랭킹: 탭 줄은 고정하고 내용만 스크롤한다. 탭 아래의 선택 줄은 고정하지 않는다. */
+.ranking-head > .profile-top { border-bottom: 1px solid var(--line); }
+.ranking-head-tabs { padding: 14px 14px 8px; }
+.ranking-head .profile-ranking-sort { margin-bottom: 0; }
+.ranking-head ~ .profile-body { padding-top: 10px; }
+.ranking-head ~ .profile-body > :first-child { margin-top: 0; }
+/* 키보드로 옮긴 초점이 고정된 줄 뒤에 숨지 않게 한다. */
+.ranking-head ~ .profile-body :is(button, a) { scroll-margin-top: 140px; }
+.ranking-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -6px -4px 8px; padding: 6px 4px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.ranking-bar ~ * :is(button, a) { scroll-margin-top: 64px; }
+@media (max-width: 620px) { .ranking-bar .rating-sort { flex: 1 0 100%; } }
